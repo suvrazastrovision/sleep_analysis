@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eeg-analysis-skill"
+version = "0.1.0"
+description = "Reproducible, validated EEG analysis orchestrated by an AI agent (MNE-Python based)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "mne>=1.8",
+  "mne-bids>=0.15",
+  "mne-connectivity>=0.7",
+  "numpy>=1.24",
+  "scipy>=1.11",
+  "matplotlib>=3.7",
+  "pydantic>=2.5",
+  "scikit-learn>=1.3",
+  "edfio>=0.4",       # EDF export (tests, BIDS conversion)
+  "pybv>=0.7",        # BrainVision export (tests)
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+sleep = ["yasa>=0.6"]          # roadmap phase 4
+physio = ["neurokit2>=0.2"]    # roadmap phase 4
+interactive = ["plotly>=5"]    # roadmap phase 5
+
+[tool.setuptools]
+packages = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

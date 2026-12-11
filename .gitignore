@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.DS_Store
+# never commit recordings or analysis outputs (may contain patient data)
+*.edf
+*.bdf
+*.fif
+*.vhdr
+*.vmrk
+*.eeg
+results/

@@ -1,0 +1,240 @@
+"""Phase 5: group / condition statistics on band-power outputs.
+
+Input: a manifest CSV with columns  subject,group,result_dir
+where each result_dir is a finished pipeline output folder (it must contain
+tables/band_power.csv). For paired designs add a 'condition' column instead of
+'group' and give one row per subject x condition.
+
+For every band x (global | region | channel) the script reports
+  * descriptive statistics per group
+  * the test statistic and p-value  (Welch t, Mann-Whitney U, paired t, Wilcoxon)
+  * an effect size with 95 % CI     (Hedges' g for independent groups,
+                                      d_z for paired designs; rank-biserial r
+                                      for the rank tests)
+  * p-values corrected across all tests in the family (BH-FDR by default)
+
+CLI: python group_statistics.py manifest.csv --out OUTDIR [--measure log10_absolute]
+       [--level region] [--test welch] [--correction fdr_bh]
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from collections import defaultdict
+from pathlib import Path
+from typing import Literal
+
+import numpy as np
+from pydantic import Field
+from scipy import stats
+
+from _common import (
+    ReportConfig,
+    SkillError,
+    _Strict,
+    Provenance,
+    prepare_output_dir,
+    safe_output_path,
+    save_figure,
+    write_json,
+)
+
+
+class StatsConfig(_Strict):
+    measure: Literal["log10_absolute", "relative", "absolute_uv2"] = "log10_absolute"
+    level: Literal["global", "region", "channel"] = "region"
+    test: Literal["welch", "mannwhitney", "paired_t", "wilcoxon"] = "welch"
+    correction: Literal["fdr_bh", "holm", "bonferroni", "none"] = "fdr_bh"
+    alpha: float = Field(default=0.05, gt=0, lt=0.5)
+    min_n_per_group: int = Field(default=3, ge=2)
+
+
+def read_manifest(path: Path) -> list[dict]:
+    with open(path, newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    if not rows:
+        raise SkillError("manifest is empty")
+    cols = set(rows[0])
+    if not {"subject", "result_dir"} <= cols or not ({"group"} & cols or {"condition"} & cols):
+        raise SkillError("manifest needs columns subject, result_dir and group (or condition)")
+    for r in rows:
+        r["_factor"] = r.get("group") or r.get("condition")
+        d = Path(r["result_dir"]).expanduser()
+        if not d.is_absolute():
+            d = (path.parent / d)
+        d = d.resolve()
+        if not (d / "tables" / "band_power.csv").is_file():
+            raise SkillError(f"{d} has no tables/band_power.csv (run the pipeline first)")
+        r["_dir"] = d
+    return rows
+
+
+def collect(rows: list[dict], measure: str, level: str) -> dict:
+    """-> {(band, unit): {factor_level: {subject: value}}}"""
+    out: dict = defaultdict(lambda: defaultdict(dict))
+    for r in rows:
+        with open(r["_dir"] / "tables" / "band_power.csv", newline="") as fh:
+            bp = list(csv.DictReader(fh))
+        agg: dict = defaultdict(list)
+        for b in bp:
+            unit = {"global": "all", "region": b["region"] or "unassigned", "channel": b["channel"]}[level]
+            agg[(b["band"], unit)].append(float(b[measure]))
+        for key, vals in agg.items():
+            out[key][r["_factor"]][r["subject"]] = float(np.mean(vals))
+    return out
+
+
+def hedges_g(a, b):
+    na, nb = len(a), len(b)
+    sp = np.sqrt(((na - 1) * np.var(a, ddof=1) + (nb - 1) * np.var(b, ddof=1)) / (na + nb - 2))
+    d = (np.mean(a) - np.mean(b)) / sp if sp > 0 else np.nan
+    j = 1 - 3 / (4 * (na + nb) - 9)
+    g = d * j
+    se = np.sqrt((na + nb) / (na * nb) + g**2 / (2 * (na + nb)))
+    return float(g), [float(g - 1.96 * se), float(g + 1.96 * se)]
+
+
+def d_z(diff):
+    n = len(diff)
+    sd = np.std(diff, ddof=1)
+    d = np.mean(diff) / sd if sd > 0 else np.nan
+    se = np.sqrt(1 / n + d**2 / (2 * n))
+    return float(d), [float(d - 1.96 * se), float(d + 1.96 * se)]
+
+
+def correct(p: np.ndarray, method: str) -> np.ndarray:
+    p = np.asarray(p, float)
+    if method == "none" or p.size == 0:
+        return p
+    if method == "bonferroni":
+        return np.minimum(p * p.size, 1)
+    if method == "fdr_bh":
+        return stats.false_discovery_control(p, method="bh")
+    order = np.argsort(p)  # holm
+    adj = np.empty_like(p)
+    run = 0.0
+    for rank, i in enumerate(order):
+        run = max(run, (p.size - rank) * p[i])
+        adj[i] = min(run, 1.0)
+    return adj
+
+
+def run_stats(rows: list[dict], cfg: StatsConfig, prov: Provenance | None = None) -> dict:
+    prov = prov or Provenance()
+    data = collect(rows, cfg.measure, cfg.level)
+    levels = sorted({r["_factor"] for r in rows})
+    if len(levels) != 2:
+        raise SkillError(f"exactly two groups/conditions are supported, found {levels}")
+    A, B = levels
+    paired = cfg.test in ("paired_t", "wilcoxon")
+    results = []
+    for (band, unit), by in sorted(data.items()):
+        a_d, b_d = by.get(A, {}), by.get(B, {})
+        if paired:
+            subs = sorted(set(a_d) & set(b_d))
+            a = np.array([a_d[s] for s in subs])
+            b = np.array([b_d[s] for s in subs])
+        else:
+            a, b = np.array(list(a_d.values())), np.array(list(b_d.values()))
+        if min(len(a), len(b)) < cfg.min_n_per_group:
+            continue
+        if cfg.test == "welch":
+            st, p = stats.ttest_ind(a, b, equal_var=False)
+            es, ci = hedges_g(a, b)
+            es_name = "hedges_g"
+        elif cfg.test == "mannwhitney":
+            st, p = stats.mannwhitneyu(a, b, alternative="two-sided")
+            es, ci, es_name = float(2 * st / (len(a) * len(b)) - 1), None, "rank_biserial_r"
+        elif cfg.test == "paired_t":
+            st, p = stats.ttest_rel(a, b)
+            es, ci = d_z(a - b)
+            es_name = "d_z"
+        else:
+            res = stats.wilcoxon(a, b)
+            st, p = res.statistic, res.pvalue
+            n = len(a)
+            es = float(1 - 2 * st / (n * (n + 1) / 2)) * np.sign(np.median(a - b))
+            ci, es_name = None, "matched_pairs_rank_biserial_r"
+        results.append({
+            "band": band, "unit": unit, "n_" + A: len(a), "n_" + B: len(b),
+            "mean_" + A: float(np.mean(a)), "sd_" + A: float(np.std(a, ddof=1)),
+            "mean_" + B: float(np.mean(b)), "sd_" + B: float(np.std(b, ddof=1)),
+            "statistic": float(st), "p": float(p), "effect_size": es, "effect_size_name": es_name,
+            "effect_size_ci95": ci,
+        })
+    if not results:
+        raise SkillError("no comparison had enough subjects per group")
+    padj = correct(np.array([r["p"] for r in results]), cfg.correction)
+    for r, q in zip(results, padj):
+        r["p_adj"] = float(q)
+        r["significant"] = bool(q < cfg.alpha)
+    out = {"design": {"groups": [A, B], "contrast": f"{A} - {B}", "paired": paired, **cfg.model_dump(),
+                      "n_tests": len(results), "family": f"all bands x {cfg.level} units"},
+           "results": results}
+    prov.step("statistics", cfg.model_dump(), n_tests=len(results),
+              n_significant=int(sum(r["significant"] for r in results)))
+    return out
+
+
+def plot_effects(res: dict, out_dir: Path, rcfg: ReportConfig):
+    import matplotlib.pyplot as plt
+
+    rs = res["results"]
+    labels = [f"{r['band']} · {r['unit']}" for r in rs]
+    es = np.array([r["effect_size"] for r in rs])
+    fig, ax = plt.subplots(figsize=(6, 0.28 * len(rs) + 1.2), constrained_layout=True)
+    y = np.arange(len(rs))
+    for i, r in enumerate(rs):
+        c = "#c0392b" if r["significant"] else "#5b7fa6"
+        if r["effect_size_ci95"]:
+            ax.plot(r["effect_size_ci95"], [i, i], color=c, lw=1.5)
+        ax.plot(es[i], i, "o", color=c, ms=4)
+    ax.axvline(0, color="k", lw=0.8)
+    ax.set_yticks(y, labels, fontsize=7)
+    ax.invert_yaxis()
+    ax.set_xlabel(f"{rs[0]['effect_size_name']}  ({res['design']['contrast']})")
+    ax.set_title(f"Effect sizes; red = {res['design']['correction']}-adjusted p < {res['design']['alpha']}", fontsize=9)
+    ax.spines[["top", "right"]].set_visible(False)
+    return save_figure(fig, out_dir, "group_effect_sizes", rcfg)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("manifest")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--measure", default="log10_absolute")
+    ap.add_argument("--level", default="region")
+    ap.add_argument("--test", default="welch")
+    ap.add_argument("--correction", default="fdr_bh")
+    ap.add_argument("--overwrite", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        cfg = StatsConfig(measure=a.measure, level=a.level, test=a.test, correction=a.correction)
+        man = Path(a.manifest).resolve()
+        if man.suffix.lower() != ".csv" or not man.is_file():
+            raise SkillError("manifest must be an existing .csv file")
+        rows = read_manifest(man)
+        out = prepare_output_dir(a.out, [r["_dir"] for r in rows], a.overwrite)
+        prov = Provenance({"stats": cfg.model_dump(), "manifest": str(man)})
+        prov.add_input(man)
+        res = run_stats(rows, cfg, prov)
+        p = safe_output_path(out, "group_statistics.csv", "tables")
+        with open(p, "w", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=list(res["results"][0]))
+            w.writeheader()
+            w.writerows(res["results"])
+        plot_effects(res, out, ReportConfig())
+        write_json(out, "group_statistics.json", res)
+        prov.write(out)
+    except (SkillError, ValueError) as exc:
+        print(json.dumps({"error": str(exc)}))
+        return 2
+    sig = [r for r in res["results"] if r["significant"]]
+    print(json.dumps({"n_tests": len(res["results"]), "significant": sig}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
