@@ -32,6 +32,10 @@ _EOG_PAT = re.compile(r"EOG|^(LOC|ROC|E1|E2)$", re.I)
 _ECG_PAT = re.compile(r"^(ECG|EKG)", re.I)
 _EMG_PAT = re.compile(r"^EMG", re.I)
 _STIM_PAT = re.compile(r"^(STI|STATUS|TRIGGER|EVENT)", re.I)
+# Non-EEG polysomnography channels that EDF readers type as 'eeg'
+# (e.g. Sleep-EDF: 'Resp oro-nasal', 'Temp rectal')
+_MISC_PAT = re.compile(r"^(RESP|TEMP|MARKER|SPO2|SAO2|PULSE|PLETH|POSITION|SNORE|FLOW|THOR|ABD|"
+                       r"NASAL|ORAL|LIGHT|HR\b|PTAF|CANNULA|CHEST|BELT)", re.I)
 
 
 def _read(path: Path):
@@ -49,17 +53,48 @@ def _read(path: Path):
     raise SkillError(f"unsupported suffix {suf}")
 
 
-def _clean_names(raw) -> dict[str, str]:
-    """Strip common EDF prefixes/suffixes ('EEG Fp1-REF' -> 'Fp1')."""
-    mapping = {}
+_PREFIX = re.compile(r"^(EEG|EOG|ECG|EMG)[\s_:-]+", re.I)
+_REF_SUFFIX = re.compile(r"[-_ ](REF|LE|AR|AVG)$", re.I)  # pure reference labels
+_DERIV_SUFFIX = re.compile(r"[-_ ](M1|M2|A1|A2|CZ)$", re.I)  # a second electrode
+
+
+def _clean_names(raw, keep_derivations: bool = False) -> tuple[dict[str, str], list[str]]:
+    """Strip common EDF prefixes/suffixes ('EEG Fp1-REF' -> 'Fp1').
+
+    Returns (mapping, stripped_derivations). With keep_derivations=True the
+    second electrode of a derivation ('C4-M1', 'Fpz-Cz') is never removed,
+    because it defines what the signal is.
+    """
+    mapping, stripped = {}, []
     for ch in raw.ch_names:
-        new = re.sub(r"^(EEG|EOG|ECG|EMG)[\s_:-]+", "", ch, flags=re.I)
-        new = re.sub(r"[-_ ](REF|LE|AR|AVG|M1|M2|A1|A2|CZ)$", "", new, flags=re.I).strip()
+        new = _PREFIX.sub("", ch)
+        new = _REF_SUFFIX.sub("", new)
+        if not keep_derivations and _DERIV_SUFFIX.search(new):
+            new = _DERIV_SUFFIX.sub("", new)
+            stripped.append(ch)
+        new = new.strip()
         if new and new != ch and new not in raw.ch_names and new not in mapping.values():
             mapping[ch] = new
     if mapping:
         raw.rename_channels(mapping)
-    return mapping
+    return mapping, [c for c in stripped if c in mapping]
+
+
+def _infer_type(original: str, cleaned: str) -> str | None:
+    """Channel type from the ORIGINAL name ('EOG horizontal'), falling back to
+    the cleaned one, so that prefix stripping cannot hide the modality."""
+    for name in (original, cleaned):
+        if _EOG_PAT.search(name):
+            return "eog"
+        if _ECG_PAT.search(name):
+            return "ecg"
+        if _EMG_PAT.search(name):
+            return "emg"
+        if _STIM_PAT.search(name):
+            return "stim"
+        if _MISC_PAT.search(name):
+            return "misc"
+    return None
 
 
 def _match_montage_case(raw, montage) -> dict[str, str]:
@@ -107,22 +142,23 @@ def load_recording(cfg: LoadConfig, prov: Provenance | None = None):
         protected = [path]
         source = str(path)
 
-    renamed = _clean_names(raw)
+    renamed, stripped = _clean_names(raw, cfg.keep_derivation_names)
+    if stripped:
+        prov.warn(f"reference electrode removed from {len(stripped)} channel names "
+                  f"(e.g. {stripped[0]!r} -> {renamed[stripped[0]]!r}); set "
+                  "load.keep_derivation_names=true for bipolar or mastoid-referenced montages")
+    original = {new: old for old, new in renamed.items()}
 
-    # channel typing
+    # channel typing (inferred from the original name, so 'EOG horizontal'
+    # stays an EOG channel after its prefix is stripped)
     types = {}
     for ch in raw.ch_names:
         if ch in cfg.channel_types:
             types[ch] = cfg.channel_types[ch]
         elif cfg.infer_eog_from_names and raw.get_channel_types([ch])[0] == "eeg":
-            if _EOG_PAT.search(ch):
-                types[ch] = "eog"
-            elif _ECG_PAT.search(ch):
-                types[ch] = "ecg"
-            elif _EMG_PAT.search(ch):
-                types[ch] = "emg"
-            elif _STIM_PAT.search(ch):
-                types[ch] = "stim"
+            inferred = _infer_type(original.get(ch, ch), ch)
+            if inferred:
+                types[ch] = inferred
     if types:
         raw.set_channel_types(types, on_unit_change="ignore")
 
@@ -175,13 +211,18 @@ def main(argv=None):
     ap.add_argument("--session")
     ap.add_argument("--task")
     ap.add_argument("--run")
+    ap.add_argument("--keep-derivation-names", action="store_true",
+                    help="keep names like C4-M1 / Fpz-Cz intact (sleep/PSG montages)")
     a = ap.parse_args(argv)
+    montage = None if a.montage.lower() == "none" else a.montage
     try:
         if a.bids_root:
             cfg = LoadConfig(bids={"root": a.bids_root, "subject": a.subject, "session": a.session,
-                                   "task": a.task, "run": a.run}, montage=a.montage)
+                                   "task": a.task, "run": a.run}, montage=montage,
+                             keep_derivation_names=a.keep_derivation_names)
         else:
-            cfg = LoadConfig(input_path=a.recording, montage=a.montage)
+            cfg = LoadConfig(input_path=a.recording, montage=montage,
+                             keep_derivation_names=a.keep_derivation_names)
         _, info, _ = load_recording(cfg)
     except (SkillError, ValueError) as exc:
         print(json.dumps({"error": str(exc)}))
