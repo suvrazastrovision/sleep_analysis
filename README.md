@@ -1,135 +1,118 @@
-# sleep_analysis: an EEG and REM/NREM sleep analysis skill
+# sleep_analysis
 
 [![tests](https://github.com/suvrazastrovision/sleep_analysis/actions/workflows/tests.yml/badge.svg)](https://github.com/suvrazastrovision/sleep_analysis/actions/workflows/tests.yml)
 [![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](LICENSE)
 
-**Turn a raw overnight EEG/PSG recording into a validated, publication-ready REM/NREM sleep
-analysis by asking for it in plain language.**
+**From a raw overnight PSG recording to AASM sleep architecture, stage-specific spectra and
+sleep events, in one reproducible run.** It works as a command-line pipeline or as an agent
+skill (ask Claude in plain language). Built on MNE-Python and YASA, and benchmarked against
+expert scoring.
 
-An agent skill for reproducible, research-grade EEG analysis. The agent decides what to run.
-Every number comes from validated scripts built on MNE-Python and YASA, and can be traced to the
-code, the parameters, the package versions and a hash of the input file. The agent itself never
-calculates.
+<table>
+<tr>
+<td width="50%"><img src="examples/sleep_SC4001/figures/hypnogram.png" alt="Expert vs automatic hypnogram and hypnodensity"><br><sub><b>Staging.</b> Expert vs automatic hypnogram, plus per-epoch stage probabilities.</sub></td>
+<td width="50%"><img src="examples/sleep_SC4001/figures/spectrogram.png" alt="Spectrogram with hypnogram"><br><sub><b>Spectrogram.</b> Fpz-Cz, aligned to the hypnogram; sigma bursts visible in NREM.</sub></td>
+</tr>
+<tr>
+<td><img src="examples/sleep_SC4001/figures/stage_psd.png" alt="Power spectrum per sleep stage"><br><sub><b>Stage spectra.</b> PSD per stage, with a sigma peak in N2.</sub></td>
+<td><img src="examples/sleep_SC4001/figures/event_waveforms.png" alt="Average spindle and slow-wave waveforms"><br><sub><b>Events.</b> Average spindle and slow-wave waveforms.</sub></td>
+</tr>
+</table>
 
-![Expert vs automatic hypnogram and hypnodensity for Sleep-EDF night SC4001](examples/sleep_SC4001/figures/hypnogram.png)
-<sub>Sleep-EDF SC4001, night 1: expert hypnogram (top), automatic staging (middle) and
-per-epoch stage probabilities (bottom). Shaded: outside the analysis window.</sub>
+<sub>Sleep-EDF SC4001, night 1. Full report: <a href="https://suvrazastrovision.github.io/sleep_analysis/examples/sleep_SC4001/report.html"><b>view in browser</b></a> · <a href="examples/sleep_SC4001/">all output files</a></sub>
 
-**▶ [View the full example report in your browser](https://suvrazastrovision.github.io/sleep_analysis/examples/sleep_SC4001/report.html)**:
-QC, staging, architecture, stage spectra, spindles and slow waves for one public night
-([files](examples/sleep_SC4001/)).
+## What it computes
 
-## Validated, with expectations set before the test
+| | Method | Key defaults |
+|---|---|---|
+| **Hypnogram** | Expert scoring (EDF+ or CSV; R&K → AASM, S3+S4 → N3), or YASA automatic staging with hypnodensity; agreement (accuracy, κ, F1) when both exist | 30-s epochs; `?` and movement time → unscored |
+| **Architecture** | TIB, TST, SPT, SE, SME, SOL, WASO, awakenings, stage min and % of TST, latencies, transition matrix | AASM definitions; REM latency from sleep onset |
+| **QC** | Flat, clipped and line-noise channels; stage-relative epoch artifacts (robust z within each stage, so N3 slow waves are kept) | \|z\| > 4; fail if > 20 % of epochs are bad |
+| **Spectra** | Welch PSD per stage; absolute and relative band power with bootstrap 95 % CIs; NREM (N2+N3) SWA | 0.3–35 Hz; 4-s Hamming windows; SWA 0.5–4.5 Hz; ≥ 10 clean epochs per stage |
+| **Events** | Spindles, slow waves, rapid eye movements (YASA): density, frequency, amplitude, duration, average waveforms | Spindles 12–15 Hz, 0.5–2 s, N2+N3; slow waves 0.3–1.5 Hz, 75–350 µV p-p, N3 |
+| **Groups** | Welch/Mann-Whitney/paired tests, Hedges g, FDR, on any sleep feature | `group_statistics.py --source sleep` |
 
-Automatic sleep staging was checked against expert scoring on 10 public nights
-(Sleep-EDF Expanded, SC4001–SC4091, night 1; 9,913 epochs). The expectations were written
-down **before** the run ([`validation/sleep_expectations.md`](validation/sleep_expectations.md)),
-and nothing was tuned on these nights.
+Each output is written to JSON or CSV, along with a self-contained HTML report, figures (PNG + vector PDF, 300 dpi), a
+methods paragraph, `config_used.json` and `provenance.json` (versions plus the input-file hash). Every default, its
+rationale and its citation are listed in [`references/sleep_protocols.md`](references/sleep_protocols.md).
 
-| Metric (median over 10 nights) | Value | IQR |
-|---|---:|---|
-| Epoch-by-epoch accuracy | 80.9 % | 77.6 – 84.2 % |
-| Cohen's κ | 0.73 | 0.69 – 0.78 |
-| F1: wake / N1 / N2 / N3 / REM | 0.81 / 0.43 / 0.84 / 0.84 / 0.84 | per-stage IQRs in §9 |
+## Validation
 
-All 4 pre-registered expectations were met. Known weak spots are reported, not hidden: N1 is
-unreliable (as it is between human scorers), and N3 depends on the N2/N3 boundary. Full results
-and interpretation: [`docs/sleep_tutorial.md` §9](docs/sleep_tutorial.md#9-how-good-is-the-automatic-staging-benchmark).
-Synthetic ground-truth tests (planted spindles, slow waves and exact hypnograms) run in CI on
-every push.
+Automatic staging vs expert scoring, Sleep-EDF Expanded SC4001–SC4091, night 1
+(10 nights, 9,913 epochs, Fpz-Cz + horizontal EOG, no tuning). Expectations were
+[pre-registered](validation/sleep_expectations.md); all four were met.
 
-## What this is not
+| Median (IQR) | Accuracy | κ | F1 W | F1 N1 | F1 N2 | F1 N3 | F1 REM |
+|---|---|---|---|---|---|---|---|
+| 10 nights | 80.9 % (77.6–84.2) | 0.73 (0.69–0.78) | 0.81 | 0.43 | 0.84 | 0.84 | 0.84 |
 
-- **Not a medical device.** For research use only; it never gives a diagnosis (no OSA, insomnia
-  or narcolepsy calls).
-- **Not a replacement for a certified scorer.** Use expert hypnograms when they exist. The
-  automatic stager is then a cross-check.
-- **Not validated** for paediatric recordings, wearables, or detecting spindles against expert
-  labels on real data (spindle detection is validated on synthetic signals only so far).
+N1 is unreliable, and N3 is sensitive to the N2/N3 boundary. Use expert hypnograms when you have
+them. Per-night results, the confusion matrix and how to interpret them are in
+[tutorial §9](docs/sleep_tutorial.md#9-how-good-is-the-automatic-staging-benchmark).
 
 ## Quick start
+
 ```bash
-pip install -e ".[sleep,test]"   # Python ≥ 3.10; [sleep] adds the pinned YASA version
-pytest                           # validation tests, resting + sleep
+pip install -e ".[sleep]"          # Python ≥ 3.10; YASA pinned to 0.8.1
 
-# resting-state / task EEG
-python scripts/run_pipeline.py --input /data/sub-01.edf --out /results/sub-01 --connectivity
-
-# overnight sleep EEG / PSG (REM and NREM)
-python scripts/run_sleep.py --input /data/night.edf --hypnogram /data/scoring.edf --out /results/night1
-```
-Every run writes a self-contained `report.html`, `findings.json` (with a methods paragraph),
-publication figures (PNG + PDF), tables, `config_used.json` and `provenance.json`.
-
-**Sleep tutorial**, step by step, with a worked example on a public Sleep-EDF night and a
-manuscript-style write-up: [`docs/sleep_tutorial.md`](docs/sleep_tutorial.md).
-
-## Layout
-```
-eeg-analysis-skill/
-├── SKILL.md                     agent instructions (workflow, reporting and safety rules)
-├── scripts/
-│   ├── _common.py               Pydantic parameter models, path guards, provenance
-│   ├── load_data.py             EDF / BDF / FIF / BrainVision / EEG-BIDS
-│   ├── quality_control.py       flat, noisy, uncorrelated, HF-noise, clipping, line noise
-│   ├── preprocess.py            notch, FIR band-pass, resample, ICA (ocular/cardiac/muscle),
-│   │                            interpolation, re-reference, epoching and rejection
-│   ├── spectral_analysis.py     Welch PSD, band power with bootstrap CIs, alpha peak,
-│   │                            aperiodic exponent, spectrogram
-│   ├── connectivity.py          wPLI / imaginary coherency (+ optional surrogate null)
-│   ├── group_statistics.py      Welch t / Mann-Whitney / paired tests, Hedges g, FDR
-│   │                            (resting band power or sleep features: --source sleep)
-│   ├── generate_report.py       self-contained HTML report + findings.json + methods text
-│   ├── run_pipeline.py          end-to-end orchestration, config in and out
-│   ├── run_sleep.py             sleep pipeline orchestration (REM/NREM)
-│   ├── sleep_staging.py         expert hypnogram import (EDF+/CSV, R&K -> AASM), YASA auto-staging, agreement
-│   ├── sleep_architecture.py    TIB, TST, SE, SOL, WASO, latencies, transitions (explicit definitions)
-│   ├── sleep_qc.py              PSG-aware QC; stage-relative epoch artifact rule
-│   ├── sleep_spectral.py        band power per stage with bootstrap CIs, NREM SWA
-│   ├── sleep_events.py          spindles, slow waves, rapid eye movements (YASA detectors)
-│   ├── sleep_figures.py         hypnogram/hypnodensity, spectrogram, stage PSD, waveforms, matrices
-│   └── sleep_report.py          sleep HTML report + findings + methods text
-├── references/
-│   ├── scientific_protocols.md  every default, its rationale and citations
-│   ├── sleep_protocols.md       sleep defaults, AASM definitions, validation, citations
-│   └── interpretation_guidelines.md
-├── docs/
-│   ├── sleep_tutorial.md        step-by-step tutorial with a worked example and report write-up
-│   └── decisions/               architecture decision records (why it is built this way)
-├── examples/sleep_SC4001/       complete output of one real night (report, figures, tables)
-├── validation/                  Sleep-EDF benchmark, pre-registered expectations, results
-├── assets/                      HTML report templates
-├── tests/                       synthetic ground-truth, format, reproducibility and security tests
-└── pyproject.toml
+python scripts/run_sleep.py \
+  --input night.edf --hypnogram scoring.edf \
+  --staging both --eeg C4-M1 --eog LOC \
+  --lights-off 1800 --lights-on 30600 \
+  --out results/night1
 ```
 
-## Roadmap status
-| Phase | Scope | Status |
-|---|---|---|
-| 1 | Ingestion, quality assessment | ✅ done |
-| 2 | Preprocessing, ICA artifact removal | ✅ done |
-| 3 | PSD, band power, alpha peak, aperiodic exponent, time-frequency, figures | ✅ done |
-| 4 | Connectivity, sleep | ✅ sensor-space wPLI/imcoh · ✅ sleep: expert/automatic staging, AASM architecture, stage spectra, spindles, slow waves, REMs, Sleep-EDF benchmark · ⏳ K-complexes, NREM–REM cycles, entropy (NeuroKit2), ERP |
-| 5 | Statistics and reporting | ✅ two-group/paired tests, effect sizes, FDR, HTML report · ⏳ cluster permutation, mixed models |
-| 6 | Security and agent integration | ✅ read-only inputs with hash verification, strict validation, no shell or dynamic code, local only · ✅ Sleep-EDF staging benchmark · ⏳ external audit, central-channel and spindle validation on real data |
+Open `results/night1/report.html`. The [**step-by-step tutorial**](docs/sleep_tutorial.md) covers
+data, parameters, how to interpret each section, group comparisons, and a worked Methods/Results
+write-up for a manuscript.
 
-## Design principles
-1. **The LLM never calculates.** The scripts write JSON and CSV files. The
-   agent reads them and quotes them.
-2. **Fail loudly.** Unknown parameters, out-of-range values, unsafe paths and
-   failed QC all stop the run with a readable error.
-3. **Reproducible by construction.** ICA and bootstrap use fixed seeds, every
-   parameter is saved in `config_used.json`, and a test checks that a re-run
-   gives byte-identical results.
-4. **Validated against ground truth.** Synthetic signals with analytically
-   known band power, alpha peak, artifacts and coupling are run through the
-   real pipeline in `tests/`. Real-data claims are tested against expectations written
-   before the test ([`validation/`](validation/)).
+> Research use only. Not a medical device. It describes; it does not diagnose.
 
-The reasoning behind these choices is recorded in [`docs/decisions/`](docs/decisions/).
+<details>
+<summary><b>Limitations</b></summary>
 
-## Citation and licence
-If you use this software, please cite it using [`CITATION.cff`](CITATION.cff); GitHub shows a
-"Cite this repository" button. Code: BSD 3-Clause ([`LICENSE`](LICENSE)). The example outputs
-in `examples/` are derived from Sleep-EDF Expanded (Kemp et al., 2000; PhysioNet,
-Goldberger et al., 2000), which is licensed under ODC-By 1.0.
+- Automatic staging is validated on Fpz-Cz (Sleep-EDF); central-derivation validation is pending.
+- Spindle and slow-wave detection are validated on synthetic signals with planted events,
+  not yet against expert event labels.
+- Not validated for paediatric recordings or wearables.
+- With a single night, the first-night effect applies.
+
+</details>
+
+<details>
+<summary><b>Resting-state EEG pipeline</b> (also included)</summary>
+
+`scripts/run_pipeline.py` covers QC, ICA artifact removal, PSD and band power, alpha peak,
+aperiodic exponent, wPLI connectivity, group statistics and an HTML report, for EDF, BDF, FIF,
+BrainVision and EEG-BIDS. Its defaults (1 Hz high-pass, 150 µV rejection, ICA) are wrong for
+sleep, so sleep recordings always go through `run_sleep.py`. See [`SKILL.md`](SKILL.md) and
+[`references/scientific_protocols.md`](references/scientific_protocols.md).
+
+</details>
+
+<details>
+<summary><b>Design and repository layout</b></summary>
+
+- **The agent never calculates.** Scripts compute; the agent runs them and quotes their output files.
+- **Fail loudly.** Unknown parameters, out-of-range values and failed QC stop the run with a readable error.
+- **Reproducible.** Fixed seeds and saved configuration; a test checks that re-runs are byte-identical.
+- **Tested against ground truth.** Exact hypnograms and planted spindles and slow waves run in CI on every push.
+
+The reasoning is in [`docs/decisions/`](docs/decisions/).
+
+```
+scripts/       run_sleep.py + sleep_* modules; resting pipeline; shared loader and config
+references/    protocols, defaults, citations, interpretation rules
+docs/          tutorial and decision records
+examples/      complete output of one public night
+validation/    Sleep-EDF benchmark, pre-registered expectations, results
+tests/         synthetic ground truth, format, reproducibility and security tests
+```
+
+</details>
+
+## Citation
+
+Cite via [`CITATION.cff`](CITATION.cff) (GitHub's "Cite this repository" button), together with YASA
+(Vallat & Walker, 2021, *eLife*) and MNE-Python (Gramfort et al., 2013). Code: BSD 3-Clause.
+Example outputs are derived from Sleep-EDF Expanded (Kemp et al., 2000; PhysioNet), ODC-By 1.0.
