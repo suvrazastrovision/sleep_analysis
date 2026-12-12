@@ -1,0 +1,50 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "sleep_analysis: reproducible, validated EEG and REM/NREM sleep analysis as an agent skill"
+type: software
+authors:
+  - family-names: "Nath"
+    given-names: "Suvra"
+repository-code: "https://github.com/suvrazastrovision/sleep_analysis"
+version: 0.1.0
+date-released: 2026-12-12
+license: BSD-3-Clause
+keywords:
+  - EEG
+  - sleep
+  - polysomnography
+  - sleep staging
+  - REM
+  - NREM
+  - MNE-Python
+  - YASA
+  - reproducibility
+abstract: >-
+  An agent skill that turns raw EEG and overnight PSG recordings into reproducible,
+  research-grade analyses: quality control, preprocessing, spectral analysis and
+  connectivity for resting-state EEG; and, for sleep, expert or automatic staging,
+  AASM sleep architecture, stage-specific spectra, and spindle, slow-wave and
+  rapid-eye-movement detection. All numbers are computed by validated scripts with
+  full provenance. Automatic staging was benchmarked against expert scoring on 10
+  Sleep-EDF nights with pre-registered expectations.
+references:
+  - type: article
+    authors:
+      - family-names: "Vallat"
+        given-names: "Raphael"
+      - family-names: "Walker"
+        given-names: "Matthew P."
+    title: "An open-source, high-performance tool for automated sleep staging"
+    journal: "eLife"
+    volume: 10
+    year: 2021
+    doi: "10.7554/eLife.70092"
+  - type: article
+    authors:
+      - family-names: "Gramfort"
+        given-names: "Alexandre"
+    title: "MEG and EEG data analysis with MNE-Python"
+    journal: "Frontiers in Neuroscience"
+    volume: 7
+    year: 2013
+    doi: "10.3389/fnins.2013.00267"
