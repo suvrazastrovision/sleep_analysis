@@ -15,3 +15,5 @@ venv/
 *.vmrk
 *.eeg
 results/
+# ...except the published benchmark summary (derived numbers only, no signals)
+!validation/results/
