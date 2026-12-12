@@ -1,0 +1,123 @@
+feature,level,unit,value
+TST_min,global,min,326.5
+SOL_min,global,min,30.0
+WASO_min,global,min,34.0
+SE_pct,global,%,77.64565992865636
+SME_pct,global,%,90.56865464632455
+SPT_min,global,min,360.5
+pct_tst_N1,global,%,8.88208269525268
+pct_tst_N2,global,%,38.28483920367535
+pct_tst_N3,global,%,33.6906584992343
+pct_tst_R,global,%,19.142419601837673
+latency_from_onset_N1,global,min,0.0
+latency_from_onset_N2,global,min,2.0
+latency_from_onset_N3,global,min,8.5
+latency_from_onset_R,global,min,89.0
+n_awakenings,global,count,10
+abs_so_W,global,uV^2,81.46468489564766
+log10_abs_so_W,global,log10 uV^2,1.9109693820060931
+rel_so_W,global,fraction,0.3000215912153742
+abs_delta_W,global,uV^2,108.82733885467984
+log10_abs_delta_W,global,log10 uV^2,2.036738009537374
+rel_delta_W,global,fraction,0.3786080794820888
+abs_theta_W,global,uV^2,20.001439234884817
+log10_abs_theta_W,global,log10 uV^2,1.3010612471279717
+rel_theta_W,global,fraction,0.12733309381058602
+abs_alpha_W,global,uV^2,8.266208231102707
+log10_abs_alpha_W,global,log10 uV^2,0.9173063412408523
+rel_alpha_W,global,fraction,0.1085164811631197
+abs_sigma_W,global,uV^2,2.2469056719210077
+log10_abs_sigma_W,global,log10 uV^2,0.35158484054369954
+rel_sigma_W,global,fraction,0.024065859584781232
+abs_beta_W,global,uV^2,6.01149439477461
+log10_abs_beta_W,global,log10 uV^2,0.778982446500157
+rel_beta_W,global,fraction,0.06145489474405004
+abs_so_N1,global,uV^2,16.59576856837124
+log10_abs_so_N1,global,log10 uV^2,1.2199973698674609
+rel_so_N1,global,fraction,0.1946300393819501
+abs_delta_N1,global,uV^2,32.82370071891318
+log10_abs_delta_N1,global,log10 uV^2,1.516187544151487
+rel_delta_N1,global,fraction,0.41079988084520974
+abs_theta_N1,global,uV^2,16.83793467019644
+log10_abs_theta_N1,global,log10 uV^2,1.2262888201597657
+rel_theta_N1,global,fraction,0.24353628950618306
+abs_alpha_N1,global,uV^2,6.282444395397937
+log10_abs_alpha_N1,global,log10 uV^2,0.7981286534319496
+rel_alpha_N1,global,fraction,0.1037414145867892
+abs_sigma_N1,global,uV^2,1.2664414797751535
+log10_abs_sigma_N1,global,log10 uV^2,0.1025851265403726
+rel_sigma_N1,global,fraction,0.01935287617723116
+abs_beta_N1,global,uV^2,1.9604418891324522
+log10_abs_beta_N1,global,log10 uV^2,0.29235397359202847
+rel_beta_N1,global,fraction,0.027939499502636658
+abs_so_N2,global,uV^2,43.669296656103285
+log10_abs_so_N2,global,log10 uV^2,1.6401761971690367
+rel_so_N2,global,fraction,0.24990946467155498
+abs_delta_N2,global,uV^2,100.4102045084462
+log10_abs_delta_N2,global,log10 uV^2,2.0017778516188125
+rel_delta_N2,global,fraction,0.5685225304479611
+abs_theta_N2,global,uV^2,19.41743871856776
+log10_abs_theta_N2,global,log10 uV^2,1.2881919431954474
+rel_theta_N2,global,fraction,0.12587141511378555
+abs_alpha_N2,global,uV^2,4.055839834450919
+log10_abs_alpha_N2,global,log10 uV^2,0.6080807963283403
+rel_alpha_N2,global,fraction,0.02824740812668046
+abs_sigma_N2,global,uV^2,3.108618312465334
+log10_abs_sigma_N2,global,log10 uV^2,0.4925674010504919
+rel_sigma_N2,global,fraction,0.01996414569438877
+abs_beta_N2,global,uV^2,1.0690248047512676
+log10_abs_beta_N2,global,log10 uV^2,0.028987782329096774
+rel_beta_N2,global,fraction,0.0074850359456293016
+abs_so_N3,global,uV^2,212.61444126735674
+log10_abs_so_N3,global,log10 uV^2,2.327592759480427
+rel_so_N3,global,fraction,0.34508334165370524
+abs_delta_N3,global,uV^2,365.6372892425252
+log10_abs_delta_N3,global,log10 uV^2,2.563050480514864
+rel_delta_N3,global,fraction,0.5735768825893027
+abs_theta_N3,global,uV^2,30.48929397632819
+log10_abs_theta_N3,global,log10 uV^2,1.484147367765352
+rel_theta_N3,global,fraction,0.0634619520859276
+abs_alpha_N3,global,uV^2,5.732003250641591
+log10_abs_alpha_N3,global,log10 uV^2,0.7583064280154858
+rel_alpha_N3,global,fraction,0.011052000441382746
+abs_sigma_N3,global,uV^2,2.463577930477991
+log10_abs_sigma_N3,global,log10 uV^2,0.39156630488624805
+rel_sigma_N3,global,fraction,0.004885375866513122
+abs_beta_N3,global,uV^2,0.9446800564534737
+log10_abs_beta_N3,global,log10 uV^2,-0.02471525312440366
+rel_beta_N3,global,fraction,0.0019404473631684193
+abs_so_R,global,uV^2,15.587083995526463
+log10_abs_so_R,global,log10 uV^2,1.1927648757338665
+rel_so_R,global,fraction,0.2420823015338162
+abs_delta_R,global,uV^2,25.96897221444264
+log10_abs_delta_R,global,log10 uV^2,1.4144547617036596
+rel_delta_R,global,fraction,0.39679921953337766
+abs_theta_R,global,uV^2,14.555766631586897
+log10_abs_theta_R,global,log10 uV^2,1.1630350840516999
+rel_theta_R,global,fraction,0.22361109291596107
+abs_alpha_R,global,uV^2,5.355254649870666
+log10_abs_alpha_R,global,log10 uV^2,0.728780126970709
+rel_alpha_R,global,fraction,0.10068960208098762
+abs_sigma_R,global,uV^2,0.9511956578933649
+log10_abs_sigma_R,global,log10 uV^2,-0.021730140892787436
+rel_sigma_R,global,fraction,0.016157405127026
+abs_beta_R,global,uV^2,1.2467841531750872
+log10_abs_beta_R,global,log10 uV^2,0.09579127368793346
+rel_beta_R,global,fraction,0.020660378808831415
+abs_swa_NREM(N2+N3),global,uV^2,353.0820700418169
+log10_abs_swa_NREM(N2+N3),global,log10 uV^2,2.5478756640949287
+rel_swa_NREM(N2+N3),global,fraction,0.8847636177747329
+spindles_density_per_min,Fpz-Cz,,0.43923240938166314
+spindles_mean_frequency,Fpz-Cz,,12.907860734155086
+spindles_mean_amplitude,Fpz-Cz,,42.547512313640034
+spindles_mean_duration,Fpz-Cz,,0.7582524271847698
+spindles_density_per_min,Pz-Oz,,0.1535181236673774
+spindles_mean_frequency,Pz-Oz,,12.849092143126295
+spindles_mean_amplitude,Pz-Oz,,24.82974684139808
+spindles_mean_duration,Pz-Oz,,0.7352777777773049
+slow_waves_density_per_min,Fpz-Cz,,11.836363636363636
+slow_waves_mean_ptp,Fpz-Cz,,110.23325636378685
+slow_waves_mean_slope,Fpz-Cz,,232.78053253780956
+slow_waves_density_per_min,Pz-Oz,,2.9727272727272727
+slow_waves_mean_ptp,Pz-Oz,,98.72843738237736
+slow_waves_mean_slope,Pz-Oz,,200.85175231415542

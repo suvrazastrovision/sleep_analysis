@@ -1,0 +1,42 @@
+{
+  "n_channels": 7,
+  "channel_types": {
+    "eeg": 2,
+    "emg": 1,
+    "eog": 1,
+    "misc": 2,
+    "stim": 1
+  },
+  "eeg_channels": [
+    "Fpz-Cz",
+    "Pz-Oz"
+  ],
+  "sfreq": 100.0,
+  "duration_s": 79500.0,
+  "highpass_hz": 0.0,
+  "lowpass_hz": 50.0,
+  "n_annotations": 0,
+  "annotation_labels": [],
+  "meas_date_present": true,
+  "bads_in_file": [],
+  "contains_nan": false,
+  "source": "~/mne_data/physionet-sleep-data/SC4001E0-PSG.edf",
+  "renamed_channels": {
+    "EEG Fpz-Cz": "Fpz-Cz",
+    "EEG Pz-Oz": "Pz-Oz",
+    "EOG horizontal": "horizontal",
+    "EMG submental": "submental"
+  },
+  "retyped_channels": {
+    "horizontal": "eog",
+    "Resp oro-nasal": "misc",
+    "submental": "emg",
+    "Temp rectal": "misc",
+    "Event marker": "stim"
+  },
+  "montage": {
+    "name": null,
+    "matched": [],
+    "unmatched": []
+  }
+}
