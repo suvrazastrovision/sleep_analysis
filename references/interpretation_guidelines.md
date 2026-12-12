@@ -57,7 +57,35 @@ measurements that need validated norms and clinical review.
 - Do not describe sensor-space networks as "brain networks between regions"
   without source modelling.
 
-## 6. Reporting checklist (for methods sections; based on COBIDAS-MEEG and Keil et al., 2014)
+## 6. Sleep recordings (run_sleep.py)
+Order: QC status, then **where the stages came from** (expert or automatic, with confidence), then
+architecture, then stage spectra and events, then agreement (if computed), then warnings.
+
+| Condition | What to say |
+|---|---|
+| Automatic staging | "Stages were scored automatically (YASA); this is not a substitute for manual scoring." Give the median confidence and the low-confidence fraction, and add that confidence is not accuracy |
+| Staging EEG not central (e.g. Fpz-Cz) | Accuracy on this derivation is not established by the classifier's training data |
+| Lights-off/on unknown | TIB, SOL and SE depend on the chosen window; say which window was used |
+| Stage "not estimable" | Fewer than 10 clean epochs; give no number for that stage |
+| N1 results | N1 is the least reliable stage, for human scorers as well as algorithms; treat N1 % and N1 spectra with caution |
+| Single night | First-night effect (Agnew et al., 1966): a first laboratory night may differ from habitual sleep |
+| REMs skipped | Say why (fewer than two EOG channels) |
+| Agreement computed | Report κ and the per-stage F1 alongside accuracy; human inter-scorer agreement is about 83 % (Rosenberg & Van Hout, 2013) |
+
+| Prefer (descriptive) | Avoid |
+|---|---|
+| "REM latency from sleep onset was 21.0 min" | "Short REM latency, suggestive of narcolepsy / depression" |
+| "Sleep efficiency was 78.4 % (TIB = whole recording)" | "Poor sleep", "insomnia" |
+| "N3 was 8.2 % of TST" | "Reduced deep sleep", "abnormal slow-wave sleep" (no norm, no test) |
+| "Spindle density 2.1/min at C4-M1 (N2+N3)" | "Spindle deficit" |
+| "Group A had lower N2 sigma power than group B (g = −0.9 [−1.6, −0.2], p_FDR = 0.03)" | "Condition X disrupts spindles" (unless the design was experimental) |
+
+Never infer sleep apnoea or other breathing disorders (this skill does not analyse respiration or
+SpO2), narcolepsy, REM sleep behaviour disorder, insomnia or any other diagnosis. Do not interpret
+sleep-onset REM periods. The skill is validated for adult EEG only. AASM paediatric rules differ, and
+consumer wearables are not supported.
+
+## 7. Reporting checklist (for methods sections; based on COBIDAS-MEEG and Keil et al., 2014)
 - [ ] Amplifier, sampling rate, number and placement of electrodes, recording reference
 - [ ] Recording duration and condition (eyes open or closed, task)
 - [ ] Software and versions (in `provenance.json`)
@@ -73,6 +101,17 @@ measurements that need validated norms and clinical review.
 
 `findings.json → methods` contains an auto-generated methods paragraph that
 covers most of these items. Add the hardware details, which the file cannot know.
+
+For sleep, also report the scoring source and rules (AASM version; any R&K conversion), the
+lights-off/on definition, the staging channel, the artifact rule, the detector parameters and the
+per-stage epoch counts. All of these are written to `findings.json → methods` and to
+`config_used.json`.
+
+Agnew HW, Webb WB, Williams RL (1966) The first night effect: an EEG study of sleep.
+*Psychophysiology* 2:263–266.
+
+Rosenberg RS, Van Hout S (2013) The American Academy of Sleep Medicine inter-scorer reliability
+program: sleep stage scoring. *J Clin Sleep Med* 9:81–87.
 
 Keil A. et al. (2014) Committee report: publication guidelines and
 recommendations for studies using electroencephalography and
