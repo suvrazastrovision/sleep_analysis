@@ -1,0 +1,426 @@
+"""Shared infrastructure for the EEG analysis skill.
+
+Everything that touches the filesystem, validates parameters or records
+provenance lives here, so the analysis scripts stay small and auditable.
+
+Design rules enforced in this module:
+  * Input recordings are opened read-only and hashed before and after a run.
+  * Outputs are written only inside an explicit output directory, never next
+    to (or inside) the source data, and file names cannot escape that folder.
+  * Every parameter is validated by a Pydantic model with physical bounds;
+    unknown keys are rejected, so typos never silently fall back to defaults.
+  * No shell commands, no dynamic code execution, no pickled objects.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import hashlib
+import importlib.metadata as _md
+import json
+import platform
+import re
+import sys
+from pathlib import Path
+from typing import Any, Literal
+
+import numpy as np
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+SKILL_NAME = "eeg-analysis-skill"
+SKILL_VERSION = "0.1.0"
+
+# --------------------------------------------------------------------------
+# File-type allowlist
+# --------------------------------------------------------------------------
+ALLOWED_SUFFIXES = {
+    ".edf": "EDF/EDF+",
+    ".bdf": "BDF (BioSemi)",
+    ".fif": "MNE FIF",
+    ".vhdr": "BrainVision header",
+}
+MAX_INPUT_BYTES = 8 * 1024**3  # 8 GiB hard ceiling
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
+
+
+class SkillError(RuntimeError):
+    """An error the agent should report to the user verbatim."""
+
+
+# --------------------------------------------------------------------------
+# Parameter models
+# --------------------------------------------------------------------------
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=False)
+
+
+class Band(_Strict):
+    name: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,30}$")
+    fmin: float = Field(ge=0.0, le=500.0)
+    fmax: float = Field(gt=0.0, le=500.0)
+
+    @model_validator(mode="after")
+    def _order(self) -> "Band":
+        if self.fmax <= self.fmin:
+            raise ValueError(f"band {self.name}: fmax must exceed fmin")
+        return self
+
+
+DEFAULT_BANDS = [
+    Band(name="delta", fmin=1.0, fmax=4.0),
+    Band(name="theta", fmin=4.0, fmax=8.0),
+    Band(name="alpha", fmin=8.0, fmax=13.0),
+    Band(name="beta", fmin=13.0, fmax=30.0),
+    Band(name="gamma", fmin=30.0, fmax=45.0),
+]
+
+
+class BIDSSpec(_Strict):
+    root: str
+    subject: str = Field(pattern=r"^[A-Za-z0-9]+$")
+    session: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]+$")
+    task: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]+$")
+    run: str | None = Field(default=None, pattern=r"^[0-9]+$")
+    datatype: Literal["eeg"] = "eeg"
+
+
+class LoadConfig(_Strict):
+    input_path: str | None = None
+    bids: BIDSSpec | None = None
+    montage: str | None = "standard_1020"
+    # Channel-name -> type remapping, e.g. {"HEOG": "eog", "ECG": "ecg"}
+    channel_types: dict[str, Literal["eeg", "eog", "ecg", "emg", "misc", "stim"]] = {}
+    infer_eog_from_names: bool = True
+
+    @model_validator(mode="after")
+    def _one_source(self) -> "LoadConfig":
+        if (self.input_path is None) == (self.bids is None):
+            raise ValueError("give exactly one of input_path or bids")
+        return self
+
+
+class QCConfig(_Strict):
+    flat_std_uv: float = Field(default=0.5, gt=0, le=50)
+    robust_z: float = Field(default=4.0, ge=2.0, le=10.0)
+    min_correlation: float = Field(default=0.4, ge=0.0, le=1.0)
+    corr_window_s: float = Field(default=1.0, gt=0.1, le=10.0)
+    corr_bad_fraction: float = Field(default=0.25, gt=0.0, le=1.0)
+    line_noise_snr_db: float = Field(default=10.0, ge=0.0, le=60.0)
+    clip_fraction: float = Field(default=0.001, gt=0.0, le=0.5)
+    min_duration_s: float = Field(default=60.0, ge=0.0)
+    max_bad_fraction: float = Field(default=0.2, gt=0.0, le=1.0)
+
+
+class ICAConfig(_Strict):
+    enabled: bool = True
+    method: Literal["infomax", "fastica", "picard"] = "infomax"
+    n_components: float | int = Field(default=0.99)
+    random_state: int = Field(default=97, ge=0)
+    max_iter: int | Literal["auto"] = "auto"
+    eog_threshold: float = Field(default=3.0, ge=1.0, le=10.0)  # adaptive z
+    eog_corr_threshold: float = Field(default=0.6, ge=0.2, le=0.99)  # |r| with EOG
+    eog_proxy_corr_threshold: float = Field(default=0.7, ge=0.2, le=0.99)  # |r| with Fp1/Fp2
+    muscle_threshold: float = Field(default=0.9, ge=0.1, le=5.0)
+    frontal_proxy_channels: list[str] = ["Fp1", "Fp2", "AF7", "AF8", "Fpz"]
+    max_excluded_fraction: float = Field(default=0.3, gt=0.0, le=0.8)
+
+    @field_validator("n_components")
+    @classmethod
+    def _nc(cls, v):
+        if isinstance(v, float) and not (0.5 <= v < 1.0) and not float(v).is_integer():
+            raise ValueError("n_components as a fraction must be in [0.5, 1)")
+        if isinstance(v, int) and v < 2:
+            raise ValueError("n_components must be >= 2")
+        return v
+
+
+class PreprocessConfig(_Strict):
+    l_freq: float | None = Field(default=1.0, ge=0.0, le=30.0)
+    h_freq: float | None = Field(default=45.0, gt=1.0, le=500.0)
+    notch: Literal["auto", "off"] | float = "auto"
+    resample_sfreq: float | None = Field(default=250.0, ge=64.0, le=5000.0)
+    reference: Literal["average", "keep"] | list[str] = "average"
+    interpolate_bads: bool = True
+    ica: ICAConfig = ICAConfig()
+    epoch_length_s: float = Field(default=2.0, ge=0.5, le=30.0)
+    epoch_overlap_s: float = Field(default=0.0, ge=0.0)
+    reject_ptp_uv: float | None = Field(default=150.0, gt=0, le=5000)
+    flat_ptp_uv: float | None = Field(default=1.0, gt=0, le=100)
+    min_clean_epochs: int = Field(default=20, ge=1)
+
+    @model_validator(mode="after")
+    def _filters(self) -> "PreprocessConfig":
+        if self.l_freq is not None and self.h_freq is not None and self.h_freq <= self.l_freq:
+            raise ValueError("h_freq must exceed l_freq")
+        if self.epoch_overlap_s >= self.epoch_length_s:
+            raise ValueError("epoch_overlap_s must be smaller than epoch_length_s")
+        return self
+
+
+class SpectralConfig(_Strict):
+    fmin: float = Field(default=1.0, ge=0.0)
+    fmax: float = Field(default=45.0, gt=0.0, le=500.0)
+    welch_window_s: float = Field(default=2.0, ge=0.25, le=30.0)
+    welch_overlap: float = Field(default=0.5, ge=0.0, lt=1.0)
+    bands: list[Band] = DEFAULT_BANDS
+    relative_to: tuple[float, float] = (1.0, 45.0)
+    alpha_search: tuple[float, float] = (7.0, 14.0)
+    aperiodic_fit_range: tuple[float, float] = (2.0, 40.0)
+    aperiodic_exclude: tuple[float, float] = (7.0, 14.0)
+
+    @model_validator(mode="after")
+    def _check(self) -> "SpectralConfig":
+        if self.fmax <= self.fmin:
+            raise ValueError("fmax must exceed fmin")
+        names = [b.name for b in self.bands]
+        if len(set(names)) != len(names):
+            raise ValueError("band names must be unique")
+        return self
+
+
+class ConnectivityConfig(_Strict):
+    enabled: bool = False
+    methods: list[Literal["wpli", "wpli2_debiased", "coh", "imcoh", "plv", "pli"]] = [
+        "wpli2_debiased",
+        "imcoh",
+    ]
+    bands: list[Band] | None = None  # defaults to spectral bands
+    n_surrogates: int = Field(default=0, ge=0, le=1000)
+
+
+class ReportConfig(_Strict):
+    title: str = Field(default="EEG analysis report", max_length=200)
+    figure_dpi: int = Field(default=300, ge=72, le=1200)
+    figure_formats: list[Literal["png", "pdf", "svg"]] = ["png", "pdf"]
+
+
+class PipelineConfig(_Strict):
+    output_dir: str
+    load: LoadConfig
+    qc: QCConfig = QCConfig()
+    preprocess: PreprocessConfig = PreprocessConfig()
+    spectral: SpectralConfig = SpectralConfig()
+    connectivity: ConnectivityConfig = ConnectivityConfig()
+    report: ReportConfig = ReportConfig()
+    overwrite: bool = False
+
+
+def load_config(path: str | Path) -> PipelineConfig:
+    p = Path(path)
+    if p.suffix.lower() != ".json" or not p.is_file():
+        raise SkillError(f"config must be an existing .json file: {p}")
+    try:
+        return PipelineConfig.model_validate(json.loads(p.read_text()))
+    except Exception as exc:  # pydantic.ValidationError or JSON errors
+        raise SkillError(f"invalid configuration: {exc}") from exc
+
+
+# --------------------------------------------------------------------------
+# Filesystem guards
+# --------------------------------------------------------------------------
+def validate_input_path(path: str | Path) -> Path:
+    p = Path(path).expanduser()
+    if not p.exists():
+        raise SkillError(f"input not found: {p}")
+    p = p.resolve(strict=True)
+    if not p.is_file():
+        raise SkillError(f"input must be a file (use the bids option for BIDS datasets): {p}")
+    if p.suffix.lower() not in ALLOWED_SUFFIXES:
+        raise SkillError(
+            f"unsupported file type {p.suffix!r}; allowed: {', '.join(sorted(ALLOWED_SUFFIXES))}"
+        )
+    size = p.stat().st_size
+    if size == 0 or size > MAX_INPUT_BYTES:
+        raise SkillError(f"input size {size} bytes is outside the accepted range")
+    return p
+
+
+def validate_bids_root(root: str | Path) -> Path:
+    r = Path(root).expanduser()
+    if not r.is_dir():
+        raise SkillError(f"BIDS root is not a directory: {r}")
+    r = r.resolve(strict=True)
+    if not (r / "dataset_description.json").is_file():
+        raise SkillError(f"not a BIDS dataset (dataset_description.json missing): {r}")
+    return r
+
+
+def prepare_output_dir(out: str | Path, protected: list[Path], overwrite: bool = False) -> Path:
+    """Create the output folder, refusing any location that overlaps source data."""
+    o = Path(out).expanduser().resolve()
+    for src in protected:
+        src_dir = src if src.is_dir() else src.parent
+        if o == src_dir or src_dir in o.parents:
+            raise SkillError(
+                f"output_dir {o} is inside the source-data folder {src_dir}; "
+                "choose a separate folder so original data stay untouched"
+            )
+        if o in src.parents and src.is_dir():
+            raise SkillError(f"output_dir {o} contains the BIDS dataset {src}")
+    if o.exists() and any(o.iterdir()) and not overwrite:
+        raise SkillError(f"output_dir {o} is not empty; set overwrite=true or pick a new folder")
+    o.mkdir(parents=True, exist_ok=True)
+    (o / "figures").mkdir(exist_ok=True)
+    (o / "tables").mkdir(exist_ok=True)
+    return o
+
+
+def safe_output_path(out_dir: Path, name: str, sub: str | None = None) -> Path:
+    if not _SAFE_NAME.match(name) or ".." in name:
+        raise SkillError(f"unsafe output file name: {name!r}")
+    base = out_dir / sub if sub else out_dir
+    target = (base / name).resolve()
+    if out_dir.resolve() not in target.parents:
+        raise SkillError(f"refusing to write outside output_dir: {target}")
+    return target
+
+
+# --------------------------------------------------------------------------
+# Provenance
+# --------------------------------------------------------------------------
+def sha256_file(path: Path, chunk: int = 1 << 20) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:  # read-only
+        for block in iter(lambda: fh.read(chunk), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def source_files(path: Path) -> list[Path]:
+    """All files that make up one recording (BrainVision has three)."""
+    files = [path]
+    if path.suffix.lower() == ".vhdr":
+        for suf in (".eeg", ".vmrk"):
+            cand = path.with_suffix(suf)
+            if cand.is_file():
+                files.append(cand)
+    return files
+
+
+def _pkg_version(name: str) -> str | None:
+    try:
+        return _md.version(name)
+    except _md.PackageNotFoundError:
+        return None
+
+
+def environment_info() -> dict[str, Any]:
+    pkgs = [
+        "mne", "mne-bids", "mne-connectivity", "numpy", "scipy", "matplotlib",
+        "pydantic", "scikit-learn", "yasa", "neurokit2", "edfio",
+    ]
+    return {
+        "skill": SKILL_NAME,
+        "skill_version": SKILL_VERSION,
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "packages": {p: v for p in pkgs if (v := _pkg_version(p))},
+    }
+
+
+class Provenance:
+    """Collects every step, parameter and decision of a run."""
+
+    def __init__(self, config: dict[str, Any] | None = None):
+        self.started = _now()
+        self.config = config or {}
+        self.inputs: list[dict[str, Any]] = []
+        self.steps: list[dict[str, Any]] = []
+        self.warnings: list[str] = []
+        self.env = environment_info()
+
+    def add_input(self, path: Path) -> None:
+        st = path.stat()
+        self.inputs.append(
+            {"path": str(path), "bytes": st.st_size, "sha256": sha256_file(path),
+             "mtime": _dt.datetime.fromtimestamp(st.st_mtime, _dt.timezone.utc).isoformat()}
+        )
+
+    def step(self, name: str, params: dict[str, Any] | None = None, **outcome: Any) -> None:
+        self.steps.append({"step": name, "time": _now(), "params": params or {}, "outcome": outcome})
+
+    def warn(self, msg: str) -> None:
+        self.warnings.append(msg)
+
+    def verify_inputs_unchanged(self) -> bool:
+        ok = True
+        for rec in self.inputs:
+            if sha256_file(Path(rec["path"])) != rec["sha256"]:
+                ok = False
+                self.warn(f"INPUT CHANGED DURING RUN: {rec['path']}")
+        self.step("verify_inputs_unchanged", inputs_unchanged=ok)
+        return ok
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "started": self.started, "finished": _now(), "environment": self.env,
+            "inputs": self.inputs, "config": self.config, "steps": self.steps,
+            "warnings": self.warnings,
+        }
+
+    def write(self, out_dir: Path) -> Path:
+        p = safe_output_path(out_dir, "provenance.json")
+        p.write_text(json.dumps(self.to_dict(), indent=2, default=to_jsonable))
+        return p
+
+
+def _now() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def to_jsonable(o: Any) -> Any:
+    if isinstance(o, (np.floating,)):
+        return float(o)
+    if isinstance(o, (np.integer,)):
+        return int(o)
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    if isinstance(o, Path):
+        return str(o)
+    if isinstance(o, BaseModel):
+        return o.model_dump()
+    raise TypeError(f"not JSON serialisable: {type(o)}")
+
+
+def write_json(out_dir: Path, name: str, data: Any, sub: str | None = None) -> Path:
+    p = safe_output_path(out_dir, name, sub)
+    p.write_text(json.dumps(data, indent=2, default=to_jsonable))
+    return p
+
+
+def save_figure(fig, out_dir: Path, stem: str, cfg: ReportConfig) -> dict[str, str]:
+    import matplotlib.pyplot as plt
+
+    paths = {}
+    for fmt in dict.fromkeys(["png", *cfg.figure_formats]):
+        p = safe_output_path(out_dir, f"{stem}.{fmt}", "figures")
+        fig.savefig(p, dpi=cfg.figure_dpi if fmt == "png" else None, bbox_inches="tight")
+        paths[fmt] = str(p)
+    plt.close(fig)
+    return paths
+
+
+def get_montage(name: str | None):
+    """Return a standard montage, coping with MNE's renaming of standard_1020."""
+    import warnings
+
+    import mne
+
+    if name is None:
+        return None
+    available = set(mne.channels.get_builtin_montages())
+    if name == "standard_1020" and "colin27_1020" in available:
+        name = "colin27_1020"
+    if name not in available:
+        raise SkillError(f"unknown montage {name!r}")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)
+        return mne.channels.make_standard_montage(name)
+
+
+def quiet_mne() -> None:
+    import mne
+
+    mne.set_log_level("ERROR")
+    import matplotlib
+
+    matplotlib.use("Agg")
