@@ -90,6 +90,10 @@ class LoadConfig(_Strict):
     # Channel-name -> type remapping, e.g. {"HEOG": "eog", "ECG": "ecg"}
     channel_types: dict[str, Literal["eeg", "eog", "ecg", "emg", "misc", "stim"]] = {}
     infer_eog_from_names: bool = True
+    # Keep derivation names such as "C4-M1" or "Fpz-Cz" intact (sleep/PSG
+    # montages). When false, reference suffixes are stripped ("Fp1-A1" -> "Fp1")
+    # and a provenance warning records every stripped derivation.
+    keep_derivation_names: bool = False
 
     @model_validator(mode="after")
     def _one_source(self) -> "LoadConfig":
@@ -204,6 +208,180 @@ class PipelineConfig(_Strict):
     overwrite: bool = False
 
 
+# --------------------------------------------------------------------------
+# Sleep pipeline parameter models (see references/sleep_protocols.md)
+# --------------------------------------------------------------------------
+SLEEP_STAGES = ("W", "N1", "N2", "N3", "R")
+SleepStage = Literal["W", "N1", "N2", "N3", "R"]
+EPOCH_S = 30.0  # AASM scoring epoch; fixed, not configurable
+
+DEFAULT_SLEEP_BANDS = [
+    Band(name="so", fmin=0.5, fmax=1.0),
+    Band(name="delta", fmin=1.0, fmax=4.0),
+    Band(name="theta", fmin=4.0, fmax=8.0),
+    Band(name="alpha", fmin=8.0, fmax=12.0),
+    Band(name="sigma", fmin=12.0, fmax=16.0),
+    Band(name="beta", fmin=16.0, fmax=30.0),
+]
+# Preference order when the user does not name the staging EEG channel
+STAGING_EEG_PREFERENCE = ["C4-M1", "C3-M2", "C4-A1", "C3-A2", "C4", "C3", "Fpz-Cz", "Cz", "Fz"]
+
+
+class SleepLoadConfig(_Strict):
+    input_path: str
+    eeg: list[str] | None = None  # None -> every EEG channel
+    channel_types: dict[str, Literal["eeg", "eog", "ecg", "emg", "misc", "stim"]] = {}
+
+
+class StagingConfig(_Strict):
+    source: Literal["auto", "expert", "both"] = "auto"
+    # EDF+ annotation file or CSV (column 'stage', one row per 30-s epoch from
+    # the recording start). None with source expert/both -> annotations
+    # embedded in the recording itself.
+    hypnogram_path: str | None = None
+    eeg_channel: str | None = None  # staging channel; None -> STAGING_EEG_PREFERENCE
+    eog_channel: str | None = None
+    emg_channel: str | None = None
+    age: float | None = Field(default=None, ge=0, le=120)
+    sex: Literal["m", "f"] | None = None
+    low_confidence: float = Field(default=0.5, ge=0.2, le=1.0)
+
+
+class TIBConfig(_Strict):
+    lights_off_s: float | None = Field(default=None, ge=0)
+    lights_on_s: float | None = Field(default=None, gt=0)
+    # When no lights times are given: keep at most this much wake before the
+    # first and after the last sleep epoch (None = analyse the whole recording)
+    trim_wake_min: float | None = Field(default=None, ge=0, le=600)
+
+    @model_validator(mode="after")
+    def _order(self) -> "TIBConfig":
+        if self.lights_off_s is not None and self.lights_on_s is not None \
+                and self.lights_on_s <= self.lights_off_s:
+            raise ValueError("lights_on_s must be after lights_off_s")
+        return self
+
+
+class SleepQCConfig(_Strict):
+    min_duration_h: float = Field(default=4.0, ge=0.25, le=48.0)
+    min_sfreq: float = Field(default=100.0, ge=50.0, le=5000.0)
+    flat_std_uv: float = Field(default=0.5, gt=0, le=50)
+    clip_fraction: float = Field(default=0.001, gt=0.0, le=0.5)
+    line_noise_snr_db: float = Field(default=10.0, ge=0.0, le=60.0)
+    # Epoch artifact: robust z of log epoch-SD, computed WITHIN each stage so
+    # that large but genuine N3 slow waves are not flagged
+    artifact_z: float = Field(default=4.0, ge=2.0, le=10.0)
+    max_artifact_fraction: float = Field(default=0.2, gt=0.0, le=1.0)
+
+
+class SleepSpectralConfig(_Strict):
+    l_freq: float = Field(default=0.3, ge=0.0, le=1.0)
+    h_freq: float = Field(default=35.0, ge=16.0, le=100.0)
+    notch: Literal["auto", "off"] | float = "auto"
+    welch_window_s: float = Field(default=4.0, ge=1.0, le=30.0)
+    welch_overlap: float = Field(default=0.5, ge=0.0, lt=1.0)
+    bands: list[Band] = DEFAULT_SLEEP_BANDS
+    relative_to: tuple[float, float] = (0.5, 30.0)
+    swa_band: tuple[float, float] = (0.5, 4.5)
+    min_epochs_per_stage: int = Field(default=10, ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> "SleepSpectralConfig":
+        if self.h_freq <= self.l_freq:
+            raise ValueError("h_freq must exceed l_freq")
+        names = [b.name for b in self.bands]
+        if len(set(names)) != len(names):
+            raise ValueError("band names must be unique")
+        for b in self.bands:
+            if b.fmin < self.l_freq or b.fmax > self.h_freq:
+                raise ValueError(f"band {b.name} lies outside the {self.l_freq}-{self.h_freq} Hz pass-band")
+        return self
+
+
+class SpindleConfig(_Strict):
+    enabled: bool = True
+    stages: list[Literal["N1", "N2", "N3"]] = ["N2", "N3"]
+    freq_hz: tuple[float, float] = (12.0, 15.0)
+    duration_s: tuple[float, float] = (0.5, 2.0)
+
+    @model_validator(mode="after")
+    def _check(self) -> "SpindleConfig":
+        lo, hi = self.freq_hz
+        if not (9.0 <= lo < hi <= 16.0):
+            raise ValueError("spindle freq_hz must satisfy 9 <= low < high <= 16")
+        if not (0.2 <= self.duration_s[0] < self.duration_s[1] <= 5.0):
+            raise ValueError("spindle duration_s must satisfy 0.2 <= min < max <= 5")
+        return self
+
+
+class SlowWaveConfig(_Strict):
+    enabled: bool = True
+    stages: list[Literal["N2", "N3"]] = ["N3"]
+    freq_hz: tuple[float, float] = (0.3, 1.5)
+    amp_ptp_uv: tuple[float, float] = (75.0, 350.0)
+
+    @model_validator(mode="after")
+    def _check(self) -> "SlowWaveConfig":
+        if not (0.1 <= self.freq_hz[0] < self.freq_hz[1] <= 4.0):
+            raise ValueError("slow-wave freq_hz must satisfy 0.1 <= low < high <= 4")
+        if not (10.0 <= self.amp_ptp_uv[0] < self.amp_ptp_uv[1] <= 1000.0):
+            raise ValueError("slow-wave amp_ptp_uv must satisfy 10 <= min < max <= 1000")
+        return self
+
+
+class REMConfig(_Strict):
+    enabled: bool = True
+    loc: str | None = None  # left outer canthus EOG; None -> auto (LOC/E1)
+    roc: str | None = None  # right outer canthus EOG; None -> auto (ROC/E2)
+
+
+class SleepPipelineConfig(_Strict):
+    output_dir: str
+    load: SleepLoadConfig
+    staging: StagingConfig = StagingConfig()
+    tib: TIBConfig = TIBConfig()
+    qc: SleepQCConfig = SleepQCConfig()
+    spectral: SleepSpectralConfig = SleepSpectralConfig()
+    spindles: SpindleConfig = SpindleConfig()
+    slow_waves: SlowWaveConfig = SlowWaveConfig()
+    rems: REMConfig = REMConfig()
+    report: ReportConfig = ReportConfig(title="Sleep EEG analysis report")
+    overwrite: bool = False
+
+    @model_validator(mode="after")
+    def _consistency(self) -> "SleepPipelineConfig":
+        if self.slow_waves.enabled and self.spectral.l_freq > self.slow_waves.freq_hz[0]:
+            raise ValueError(
+                f"spectral.l_freq ({self.spectral.l_freq} Hz) would remove slow waves "
+                f"(detection band starts at {self.slow_waves.freq_hz[0]} Hz)")
+        if self.spindles.enabled and self.spectral.h_freq <= self.spindles.freq_hz[1]:
+            raise ValueError("spectral.h_freq must exceed the spindle band")
+        return self
+
+
+def load_sleep_config(path: str | Path) -> SleepPipelineConfig:
+    p = Path(path)
+    if p.suffix.lower() != ".json" or not p.is_file():
+        raise SkillError(f"config must be an existing .json file: {p}")
+    try:
+        return SleepPipelineConfig.model_validate(json.loads(p.read_text()))
+    except Exception as exc:
+        raise SkillError(f"invalid configuration: {exc}") from exc
+
+
+def validate_hypnogram_path(path: str | Path) -> Path:
+    """An expert hypnogram: EDF+ annotation file or CSV (read-only)."""
+    p = Path(path).expanduser()
+    if not p.is_file():
+        raise SkillError(f"hypnogram not found: {p}")
+    p = p.resolve(strict=True)
+    if p.suffix.lower() not in (".edf", ".csv", ".txt"):
+        raise SkillError(f"hypnogram must be .edf (EDF+ annotations), .csv or .txt, got {p.suffix!r}")
+    if not 0 < p.stat().st_size <= 64 * 1024**2:
+        raise SkillError(f"hypnogram size is outside the accepted range: {p}")
+    return p
+
+
 def load_config(path: str | Path) -> PipelineConfig:
     p = Path(path)
     if p.suffix.lower() != ".json" or not p.is_file():
@@ -306,7 +484,7 @@ def _pkg_version(name: str) -> str | None:
 def environment_info() -> dict[str, Any]:
     pkgs = [
         "mne", "mne-bids", "mne-connectivity", "numpy", "scipy", "matplotlib",
-        "pydantic", "scikit-learn", "yasa", "neurokit2", "edfio",
+        "pydantic", "scikit-learn", "yasa", "lightgbm", "neurokit2", "edfio",
     ]
     return {
         "skill": SKILL_NAME,

@@ -1,0 +1,68 @@
+{
+  "status": "warn",
+  "fatal": [],
+  "issues": [
+    "line noise not assessable (Nyquist 50 Hz)",
+    "52 of 841 epochs in the analysis window flagged as artifact"
+  ],
+  "artifact_fraction_scored": 0.06183115338882283,
+  "artifact_epochs_per_stage": {
+    "W": {
+      "n_epochs": 188,
+      "n_artifact": 45
+    },
+    "N1": {
+      "n_epochs": 58,
+      "n_artifact": 4
+    },
+    "N2": {
+      "n_epochs": 250,
+      "n_artifact": 1
+    },
+    "N3": {
+      "n_epochs": 220,
+      "n_artifact": 0
+    },
+    "R": {
+      "n_epochs": 125,
+      "n_artifact": 2
+    }
+  },
+  "artifact_rule": {
+    "method": "robust z of log epoch SD within stage",
+    "z": 4.0,
+    "flat_std_uv": 0.5
+  },
+  "channel_qc": {
+    "duration_h": 22.083333333333332,
+    "sfreq": 100.0,
+    "channels": [
+      "Fpz-Cz",
+      "Pz-Oz"
+    ],
+    "per_channel": [
+      {
+        "channel": "Fpz-Cz",
+        "robust_sd_uv": 19.057620994541445,
+        "clip_fraction": 1.0062893081761007e-06,
+        "reasons": []
+      },
+      {
+        "channel": "Pz-Oz",
+        "robust_sd_uv": 8.066064789485628,
+        "clip_fraction": 5.031446540880503e-07,
+        "reasons": []
+      }
+    ],
+    "bad_channels": {},
+    "line_noise_snr_db": {},
+    "line_freq": null,
+    "issues": [
+      "line noise not assessable (Nyquist 50 Hz)"
+    ]
+  },
+  "analysed_channels": [
+    "Fpz-Cz",
+    "Pz-Oz"
+  ]
+}

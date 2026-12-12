@@ -1,0 +1,413 @@
+{
+  "started": "2026-12-12T13:23:05+00:00",
+  "finished": "2026-12-12T13:25:11+00:00",
+  "environment": {
+    "skill": "eeg-analysis-skill",
+    "skill_version": "0.1.0",
+    "python": "3.11.6",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "packages": {
+      "mne": "1.13.2",
+      "mne-bids": "0.21.0",
+      "mne-connectivity": "0.9.0",
+      "numpy": "2.4.6",
+      "scipy": "1.17.1",
+      "matplotlib": "3.11.2",
+      "pydantic": "2.14.4",
+      "scikit-learn": "1.9.1",
+      "yasa": "0.8.1",
+      "lightgbm": "4.7.0",
+      "edfio": "0.4.18"
+    }
+  },
+  "inputs": [
+    {
+      "path": "~/mne_data/physionet-sleep-data/SC4001E0-PSG.edf",
+      "bytes": 48338048,
+      "sha256": "2b40a18adf76af69a42d6db1f30f31d26b369f6d27ca0050ef30147ef892b131",
+      "mtime": "2026-12-12T11:17:16.387506+00:00"
+    },
+    {
+      "path": "~/mne_data/physionet-sleep-data/SC4001EC-Hypnogram.edf",
+      "bytes": 4620,
+      "sha256": "a4cf67694ade1b52a0ddd06d5817fd45d2d3e8bac5302f640f3e9cfbbf12a996",
+      "mtime": "2026-12-12T11:17:18.601086+00:00"
+    }
+  ],
+  "config": {
+    "output_dir": "results/SC4001",
+    "load": {
+      "input_path": "~/mne_data/physionet-sleep-data/SC4001E0-PSG.edf",
+      "eeg": [
+        "Fpz-Cz",
+        "Pz-Oz"
+      ],
+      "channel_types": {}
+    },
+    "staging": {
+      "source": "both",
+      "hypnogram_path": "~/mne_data/physionet-sleep-data/SC4001EC-Hypnogram.edf",
+      "eeg_channel": "Fpz-Cz",
+      "eog_channel": "horizontal",
+      "emg_channel": null,
+      "age": null,
+      "sex": null,
+      "low_confidence": 0.5
+    },
+    "tib": {
+      "lights_off_s": null,
+      "lights_on_s": null,
+      "trim_wake_min": 30.0
+    },
+    "qc": {
+      "min_duration_h": 4.0,
+      "min_sfreq": 100.0,
+      "flat_std_uv": 0.5,
+      "clip_fraction": 0.001,
+      "line_noise_snr_db": 10.0,
+      "artifact_z": 4.0,
+      "max_artifact_fraction": 0.2
+    },
+    "spectral": {
+      "l_freq": 0.3,
+      "h_freq": 35.0,
+      "notch": "auto",
+      "welch_window_s": 4.0,
+      "welch_overlap": 0.5,
+      "bands": [
+        {
+          "name": "so",
+          "fmin": 0.5,
+          "fmax": 1.0
+        },
+        {
+          "name": "delta",
+          "fmin": 1.0,
+          "fmax": 4.0
+        },
+        {
+          "name": "theta",
+          "fmin": 4.0,
+          "fmax": 8.0
+        },
+        {
+          "name": "alpha",
+          "fmin": 8.0,
+          "fmax": 12.0
+        },
+        {
+          "name": "sigma",
+          "fmin": 12.0,
+          "fmax": 16.0
+        },
+        {
+          "name": "beta",
+          "fmin": 16.0,
+          "fmax": 30.0
+        }
+      ],
+      "relative_to": [
+        0.5,
+        30.0
+      ],
+      "swa_band": [
+        0.5,
+        4.5
+      ],
+      "min_epochs_per_stage": 10
+    },
+    "spindles": {
+      "enabled": true,
+      "stages": [
+        "N2",
+        "N3"
+      ],
+      "freq_hz": [
+        12.0,
+        15.0
+      ],
+      "duration_s": [
+        0.5,
+        2.0
+      ]
+    },
+    "slow_waves": {
+      "enabled": true,
+      "stages": [
+        "N3"
+      ],
+      "freq_hz": [
+        0.3,
+        1.5
+      ],
+      "amp_ptp_uv": [
+        75.0,
+        350.0
+      ]
+    },
+    "rems": {
+      "enabled": true,
+      "loc": null,
+      "roc": null
+    },
+    "report": {
+      "title": "Sleep EEG analysis report",
+      "figure_dpi": 300,
+      "figure_formats": [
+        "png",
+        "pdf"
+      ]
+    },
+    "overwrite": true
+  },
+  "steps": [
+    {
+      "step": "load",
+      "time": "2026-12-12T13:23:20+00:00",
+      "params": {
+        "input_path": "~/mne_data/physionet-sleep-data/SC4001E0-PSG.edf",
+        "bids": null,
+        "montage": null,
+        "channel_types": {},
+        "infer_eog_from_names": true,
+        "keep_derivation_names": true
+      },
+      "outcome": {
+        "n_channels": 7,
+        "sfreq": 100.0,
+        "duration_s": 79500.0,
+        "retyped": {
+          "horizontal": "eog",
+          "Resp oro-nasal": "misc",
+          "submental": "emg",
+          "Temp rectal": "misc",
+          "Event marker": "stim"
+        },
+        "renamed": {
+          "EEG Fpz-Cz": "Fpz-Cz",
+          "EEG Pz-Oz": "Pz-Oz",
+          "EOG horizontal": "horizontal",
+          "EMG submental": "submental"
+        }
+      }
+    },
+    {
+      "step": "sleep_channel_qc",
+      "time": "2026-12-12T13:23:26+00:00",
+      "params": {
+        "min_duration_h": 4.0,
+        "min_sfreq": 100.0,
+        "flat_std_uv": 0.5,
+        "clip_fraction": 0.001,
+        "line_noise_snr_db": 10.0,
+        "artifact_z": 4.0,
+        "max_artifact_fraction": 0.2
+      },
+      "outcome": {
+        "bad_channels": {},
+        "fatal": []
+      }
+    },
+    {
+      "step": "read_expert_hypnogram",
+      "time": "2026-12-12T13:23:26+00:00",
+      "params": {
+        "path": "~/mne_data/physionet-sleep-data/SC4001EC-Hypnogram.edf"
+      },
+      "outcome": {
+        "n_stage_annotations": 154,
+        "rk_s3_s4_epochs_mapped_to_n3": 220,
+        "ignored_annotation_labels": [],
+        "start_offset_s": 0.0,
+        "source_file": "SC4001EC-Hypnogram.edf",
+        "n_epochs": 2650
+      }
+    },
+    {
+      "step": "auto_stage",
+      "time": "2026-12-12T13:24:17+00:00",
+      "params": {
+        "source": "both",
+        "hypnogram_path": "~/mne_data/physionet-sleep-data/SC4001EC-Hypnogram.edf",
+        "eeg_channel": "Fpz-Cz",
+        "eog_channel": "horizontal",
+        "emg_channel": null,
+        "age": null,
+        "sex": null,
+        "low_confidence": 0.5
+      },
+      "outcome": {
+        "engine": "YASA SleepStaging",
+        "yasa_version": "0.8.1",
+        "eeg_channel": "Fpz-Cz",
+        "eog_channel": "horizontal",
+        "emg_channel": null,
+        "metadata": {},
+        "n_epochs": 2650,
+        "median_confidence": 0.9361117416634861,
+        "low_confidence_threshold": 0.5,
+        "low_confidence_fraction": 0.0369811320754717
+      }
+    },
+    {
+      "step": "sleep_architecture",
+      "time": "2026-12-12T13:24:17+00:00",
+      "params": {
+        "lights_off_s": null,
+        "lights_on_s": null,
+        "trim_wake_min": 30.0
+      },
+      "outcome": {
+        "TST_min": 326.5,
+        "TIB_min": 420.5,
+        "window": {
+          "first_epoch": 961,
+          "end_epoch": 1802,
+          "start_s": 28830.0,
+          "end_s": 54060.0,
+          "how": "trimmed to 30.0 min of wake before the first and after the last sleep epoch"
+        }
+      }
+    },
+    {
+      "step": "sleep_filter",
+      "time": "2026-12-12T13:24:19+00:00",
+      "params": {
+        "l_freq": 0.3,
+        "h_freq": 35.0,
+        "notch_hz": null
+      },
+      "outcome": {}
+    },
+    {
+      "step": "stage_spectra",
+      "time": "2026-12-12T13:24:26+00:00",
+      "params": {
+        "l_freq": 0.3,
+        "h_freq": 35.0,
+        "notch": "auto",
+        "welch_window_s": 4.0,
+        "welch_overlap": 0.5,
+        "bands": [
+          {
+            "name": "so",
+            "fmin": 0.5,
+            "fmax": 1.0
+          },
+          {
+            "name": "delta",
+            "fmin": 1.0,
+            "fmax": 4.0
+          },
+          {
+            "name": "theta",
+            "fmin": 4.0,
+            "fmax": 8.0
+          },
+          {
+            "name": "alpha",
+            "fmin": 8.0,
+            "fmax": 12.0
+          },
+          {
+            "name": "sigma",
+            "fmin": 12.0,
+            "fmax": 16.0
+          },
+          {
+            "name": "beta",
+            "fmin": 16.0,
+            "fmax": 30.0
+          }
+        ],
+        "relative_to": [
+          0.5,
+          30.0
+        ],
+        "swa_band": [
+          0.5,
+          4.5
+        ],
+        "min_epochs_per_stage": 10
+      },
+      "outcome": {
+        "n_epochs": {
+          "W": 143,
+          "N1": 54,
+          "N2": 249,
+          "N3": 220,
+          "R": 123,
+          "NREM(N2+N3)": 469
+        }
+      }
+    },
+    {
+      "step": "sleep_events",
+      "time": "2026-12-12T13:25:05+00:00",
+      "params": {
+        "spindles": {
+          "enabled": true,
+          "stages": [
+            "N2",
+            "N3"
+          ],
+          "freq_hz": [
+            12.0,
+            15.0
+          ],
+          "duration_s": [
+            0.5,
+            2.0
+          ]
+        },
+        "slow_waves": {
+          "enabled": true,
+          "stages": [
+            "N3"
+          ],
+          "freq_hz": [
+            0.3,
+            1.5
+          ],
+          "amp_ptp_uv": [
+            75.0,
+            350.0
+          ]
+        },
+        "rems": {
+          "enabled": true,
+          "loc": null,
+          "roc": null
+        }
+      },
+      "outcome": {
+        "n_spindles": 139,
+        "n_slow_waves": 1629
+      }
+    },
+    {
+      "step": "runtime",
+      "time": "2026-12-12T13:25:11+00:00",
+      "params": {},
+      "outcome": {
+        "seconds": 125.2
+      }
+    },
+    {
+      "step": "verify_inputs_unchanged",
+      "time": "2026-12-12T13:25:11+00:00",
+      "params": {},
+      "outcome": {
+        "inputs_unchanged": true
+      }
+    }
+  ],
+  "warnings": [
+    "R&K stages 3 and 4 merged into AASM N3 (220 epochs)",
+    "EMG channel 'submental' is a slow envelope (no power above 10 Hz); not used for staging",
+    "YASA staging: Trying to unpickle estimator LabelEncoder from version 0.24.2 when using version 1.9.1",
+    "automatic staging used Fpz-Cz; the YASA classifier was trained mainly on central derivations (C3/C4-M), so accuracy on this channel is not established",
+    "lights-off/on unknown: analysis window trimmed to 30.0 min of wake before the first and after the last sleep epoch; TIB, SOL and SE depend on this choice",
+    "REM detection needs two EOG channels (LOC and ROC); available: none"
+  ]
+}

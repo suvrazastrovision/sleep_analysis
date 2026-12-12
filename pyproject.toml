@@ -23,7 +23,10 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
-sleep = ["yasa>=0.6"]          # roadmap phase 4
+# Pinned exactly: YASA's pretrained staging classifier ships inside the package,
+# so a different version can stage differently. Re-run the Sleep-EDF benchmark
+# (validation/sleep_edf_benchmark.py) before changing this pin.
+sleep = ["yasa==0.8.1"]
 physio = ["neurokit2>=0.2"]    # roadmap phase 4
 interactive = ["plotly>=5"]    # roadmap phase 5
 

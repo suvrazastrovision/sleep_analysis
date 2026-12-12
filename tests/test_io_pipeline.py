@@ -43,6 +43,48 @@ def test_edf_prefixed_names_are_cleaned(tmp_path, clean_raw):
     assert "Fp1" in info["eeg_channels"] and len(info["montage"]["matched"]) == 19
 
 
+def _sleep_edf_like(tmp_path):
+    """EDF with the exact channel names of a Sleep-EDF Expanded SC recording."""
+    import mne
+
+    names = ["EEG Fpz-Cz", "EEG Pz-Oz", "EOG horizontal", "Resp oro-nasal", "EMG submental", "Temp rectal",
+             "Event marker"]
+    sf = 100.0
+    rng = np.random.default_rng(0)
+    data = rng.normal(0, 20e-6, (len(names), int(sf * 120)))
+    raw = mne.io.RawArray(data, mne.create_info(names, sf, "eeg"), verbose="ERROR")
+    p = tmp_path / "SC4001E0-PSG.edf"
+    mne.export.export_raw(p, raw, verbose="ERROR")
+    return p
+
+
+def test_sleep_edf_channel_types_survive_name_cleaning(tmp_path):
+    from load_data import load_recording
+
+    p = _sleep_edf_like(tmp_path)
+    raw, info, _ = load_recording(LoadConfig(input_path=str(p), montage=None))
+    types = dict(zip(raw.ch_names, raw.get_channel_types()))
+    assert types["horizontal"] == "eog"  # was 'eeg' before the fix
+    assert types["submental"] == "emg"
+    assert types["Resp oro-nasal"] == "misc" and types["Temp rectal"] == "misc"
+    assert types["Event marker"] == "stim"
+    assert info["channel_types"] == {"eeg": 2, "emg": 1, "eog": 1, "misc": 2, "stim": 1}
+
+
+def test_derivation_names_kept_for_sleep_montages(tmp_path):
+    from _common import Provenance
+    from load_data import load_recording
+
+    p = _sleep_edf_like(tmp_path)
+    raw, _, _ = load_recording(LoadConfig(input_path=str(p), montage=None, keep_derivation_names=True))
+    assert "Fpz-Cz" in raw.ch_names and "Pz-Oz" in raw.ch_names  # was 'Fpz' before the fix
+    # default mode still strips the reference, but never silently
+    prov = Provenance()
+    raw, _, _ = load_recording(LoadConfig(input_path=str(p), montage=None), prov)
+    assert "Fpz" in raw.ch_names
+    assert any("reference electrode removed" in w for w in prov.warnings)
+
+
 def test_bids_loading(tmp_path, clean_raw):
     from mne_bids import BIDSPath, write_raw_bids
 

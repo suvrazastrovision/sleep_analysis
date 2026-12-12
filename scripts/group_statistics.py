@@ -13,8 +13,15 @@ For every band x (global | region | channel) the script reports
                                       for the rank tests)
   * p-values corrected across all tests in the family (BH-FDR by default)
 
+Sleep outputs (run_sleep.py) are compared with --source sleep, which reads
+tables/group_features.csv (architecture, stage band power, spindle/slow-wave/REM
+metrics). Give the pre-specified features with --features so that the
+correction family is the hypothesis set, not every available number.
+
 CLI: python group_statistics.py manifest.csv --out OUTDIR [--measure log10_absolute]
        [--level region] [--test welch] [--correction fdr_bh]
+     python group_statistics.py manifest.csv --out OUTDIR --source sleep \
+       --features pct_tst_R spindles_density_per_min --test welch
 """
 from __future__ import annotations
 
@@ -24,10 +31,10 @@ import json
 import sys
 from collections import defaultdict
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import numpy as np
-from pydantic import Field
+from pydantic import Field, model_validator
 from scipy import stats
 
 from _common import (
@@ -43,15 +50,33 @@ from _common import (
 
 
 class StatsConfig(_Strict):
+    # resting: tables/band_power.csv from run_pipeline.py
+    # sleep:   tables/group_features.csv from run_sleep.py (architecture, stage
+    #          band power, spindle / slow-wave / REM metrics)
+    source: Literal["resting", "sleep"] = "resting"
     measure: Literal["log10_absolute", "relative", "absolute_uv2"] = "log10_absolute"
     level: Literal["global", "region", "channel"] = "region"
     test: Literal["welch", "mannwhitney", "paired_t", "wilcoxon"] = "welch"
     correction: Literal["fdr_bh", "holm", "bonferroni", "none"] = "fdr_bh"
     alpha: float = Field(default=0.05, gt=0, lt=0.5)
     min_n_per_group: int = Field(default=3, ge=2)
+    # sleep only: the pre-specified features that form the correction family
+    # (None = every feature in group_features.csv)
+    features: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_().+]{1,80}$")]] | None = None
+
+    @model_validator(mode="after")
+    def _sleep_rules(self) -> "StatsConfig":
+        if self.source == "sleep" and self.level == "region":
+            raise ValueError("for source=sleep, level must be 'global' or 'channel'")
+        if self.source == "resting" and self.features is not None:
+            raise ValueError("features applies to source=sleep only")
+        return self
 
 
-def read_manifest(path: Path) -> list[dict]:
+TABLE = {"resting": "band_power.csv", "sleep": "group_features.csv"}
+
+
+def read_manifest(path: Path, source: str = "resting") -> list[dict]:
     with open(path, newline="") as fh:
         rows = list(csv.DictReader(fh))
     if not rows:
@@ -65,10 +90,35 @@ def read_manifest(path: Path) -> list[dict]:
         if not d.is_absolute():
             d = (path.parent / d)
         d = d.resolve()
-        if not (d / "tables" / "band_power.csv").is_file():
-            raise SkillError(f"{d} has no tables/band_power.csv (run the pipeline first)")
+        if not (d / "tables" / TABLE[source]).is_file():
+            runner = "run_sleep.py" if source == "sleep" else "run_pipeline.py"
+            raise SkillError(f"{d} has no tables/{TABLE[source]} (run {runner} first)")
         r["_dir"] = d
     return rows
+
+
+def collect_sleep(rows: list[dict], level: str, features: list[str] | None) -> dict:
+    """-> {(feature, unit): {factor_level: {subject: value}}}. Channel-level
+    features are averaged over channels for level='global'."""
+    out: dict = defaultdict(lambda: defaultdict(dict))
+    seen = set()
+    for r in rows:
+        with open(r["_dir"] / "tables" / "group_features.csv", newline="") as fh:
+            fs = list(csv.DictReader(fh))
+        agg: dict = defaultdict(list)
+        for f in fs:
+            seen.add(f["feature"])
+            if features is not None and f["feature"] not in features:
+                continue
+            unit = "all" if level == "global" else f["level"]
+            agg[(f["feature"], unit)].append(float(f["value"]))
+        for key, vals in agg.items():
+            out[key][r["_factor"]][r["subject"]] = float(np.mean(vals))
+    if features is not None:
+        unknown = sorted(set(features) - seen)
+        if unknown:
+            raise SkillError(f"features not found in any group_features.csv: {unknown}")
+    return out
 
 
 def collect(rows: list[dict], measure: str, level: str) -> dict:
@@ -123,7 +173,10 @@ def correct(p: np.ndarray, method: str) -> np.ndarray:
 
 def run_stats(rows: list[dict], cfg: StatsConfig, prov: Provenance | None = None) -> dict:
     prov = prov or Provenance()
-    data = collect(rows, cfg.measure, cfg.level)
+    if cfg.source == "sleep":
+        data, key = collect_sleep(rows, cfg.level, cfg.features), "feature"
+    else:
+        data, key = collect(rows, cfg.measure, cfg.level), "band"
     levels = sorted({r["_factor"] for r in rows})
     if len(levels) != 2:
         raise SkillError(f"exactly two groups/conditions are supported, found {levels}")
@@ -158,7 +211,7 @@ def run_stats(rows: list[dict], cfg: StatsConfig, prov: Provenance | None = None
             es = float(1 - 2 * st / (n * (n + 1) / 2)) * np.sign(np.median(a - b))
             ci, es_name = None, "matched_pairs_rank_biserial_r"
         results.append({
-            "band": band, "unit": unit, "n_" + A: len(a), "n_" + B: len(b),
+            key: band, "unit": unit, "n_" + A: len(a), "n_" + B: len(b),
             "mean_" + A: float(np.mean(a)), "sd_" + A: float(np.std(a, ddof=1)),
             "mean_" + B: float(np.mean(b)), "sd_" + B: float(np.std(b, ddof=1)),
             "statistic": float(st), "p": float(p), "effect_size": es, "effect_size_name": es_name,
@@ -170,8 +223,10 @@ def run_stats(rows: list[dict], cfg: StatsConfig, prov: Provenance | None = None
     for r, q in zip(results, padj):
         r["p_adj"] = float(q)
         r["significant"] = bool(q < cfg.alpha)
+    family = (f"all bands x {cfg.level} units" if cfg.source == "resting" else
+              f"{'selected' if cfg.features else 'all'} sleep features x {cfg.level} units")
     out = {"design": {"groups": [A, B], "contrast": f"{A} - {B}", "paired": paired, **cfg.model_dump(),
-                      "n_tests": len(results), "family": f"all bands x {cfg.level} units"},
+                      "n_tests": len(results), "family": family},
            "results": results}
     prov.step("statistics", cfg.model_dump(), n_tests=len(results),
               n_significant=int(sum(r["significant"] for r in results)))
@@ -182,7 +237,7 @@ def plot_effects(res: dict, out_dir: Path, rcfg: ReportConfig):
     import matplotlib.pyplot as plt
 
     rs = res["results"]
-    labels = [f"{r['band']} · {r['unit']}" for r in rs]
+    labels = [f"{r.get('band', r.get('feature'))} · {r['unit']}" for r in rs]
     es = np.array([r["effect_size"] for r in rs])
     fig, ax = plt.subplots(figsize=(6, 0.28 * len(rs) + 1.2), constrained_layout=True)
     y = np.arange(len(rs))
@@ -204,18 +259,22 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("manifest")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--source", default="resting", choices=["resting", "sleep"])
     ap.add_argument("--measure", default="log10_absolute")
-    ap.add_argument("--level", default="region")
+    ap.add_argument("--level", help="global | region | channel (default: region, or global for sleep)")
+    ap.add_argument("--features", nargs="+", help="sleep: pre-specified features forming the test family")
     ap.add_argument("--test", default="welch")
     ap.add_argument("--correction", default="fdr_bh")
     ap.add_argument("--overwrite", action="store_true")
     a = ap.parse_args(argv)
     try:
-        cfg = StatsConfig(measure=a.measure, level=a.level, test=a.test, correction=a.correction)
+        level = a.level or ("global" if a.source == "sleep" else "region")
+        cfg = StatsConfig(source=a.source, measure=a.measure, level=level, test=a.test,
+                          correction=a.correction, features=a.features)
         man = Path(a.manifest).resolve()
         if man.suffix.lower() != ".csv" or not man.is_file():
             raise SkillError("manifest must be an existing .csv file")
-        rows = read_manifest(man)
+        rows = read_manifest(man, cfg.source)
         out = prepare_output_dir(a.out, [r["_dir"] for r in rows], a.overwrite)
         prov = Provenance({"stats": cfg.model_dump(), "manifest": str(man)})
         prov.add_input(man)
