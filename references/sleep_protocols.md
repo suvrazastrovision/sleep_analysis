@@ -1,121 +1,166 @@
 # Sleep protocols: defaults, definitions and rationale
 
-Applies to `scripts/run_sleep.py`. Every value below is a validated, bounded
-field of `SleepPipelineConfig` (`_common.py`); `--print-default-config` prints
-them all. State any non-default value in the methods.
+| | |
+|---|---|
+| **Applies to** | `scripts/run_sleep.py` |
+| **Source of truth** | `SleepPipelineConfig` in `scripts/_common.py`. Every value is a validated, bounded field; `--print-default-config` prints them all |
+| **Reporting rule** | State any non-default value in the methods |
+| **Companion files** | Wording: [`interpretation_guidelines.md`](interpretation_guidelines.md) §6 · Tutorial: [`docs/sleep_tutorial.md`](../docs/sleep_tutorial.md) |
 
-## Why a separate pipeline
+**Contents:** [1 Why a separate pipeline](#1-why-a-separate-pipeline) · [2 Loading](#2-loading) · [3 Staging](#3-staging) · [4 Architecture](#4-sleep-architecture) · [5 QC](#5-sleep-qc) · [6 Spectra](#6-stage-specific-spectra) · [7 Events](#7-events) · [8 Validation](#8-validation) · [References](#references)
+
+### At a glance
+
+| Step | Key default |
+|---|---|
+| Filter | 0.3–35 Hz zero-phase FIR; no ICA, no re-reference |
+| Epoch | 30 s (AASM) |
+| Artifact rule | robust z of log(epoch SD) > 4, **within stage** |
+| QC fail | > 20 % of scored epochs flagged as artifact, too short, sampling rate too low, or flat staging EEG |
+| PSD | Welch, 4-s Hamming windows, 50 % overlap (0.25 Hz resolution) |
+| SWA | 0.5–4.5 Hz over N2 + N3 |
+| Spindles | 12–15 Hz, 0.5–2 s, N2 + N3 |
+| Slow waves | 0.3–1.5 Hz, 75–350 µV peak-to-peak, N3 |
+| Minimum data | 10 clean epochs per stage, otherwise "not estimable" |
+
+---
+
+## 1. Why a separate pipeline
+
 The resting-state defaults are wrong for sleep EEG:
 
-| Resting default | Effect on sleep data | Sleep pipeline |
+| Resting-state default | Effect on sleep data | Sleep pipeline |
 |---|---|---|
-| 1 Hz high-pass | removes slow oscillations (< 1 Hz) | 0.3 Hz high-pass; config refuses `l_freq` above the slow-wave band |
-| reject epochs > 150 µV peak-to-peak | deletes genuine N3 slow waves (≥ 75 µV) | artifact = outlier **relative to epochs of the same stage** |
-| ICA + average reference | not meaningful for 2–6 channel PSG montages | none; derivations (e.g. `C4-M1`) are kept as recorded |
-| robust-z / correlation across channels | meaningless with 1–3 EEG channels | per-channel and per-epoch criteria |
+| 1 Hz high-pass | Removes slow oscillations (< 1 Hz) | 0.3 Hz high-pass; the config refuses an `l_freq` above the slow-wave band |
+| Reject epochs > 150 µV peak-to-peak | Deletes genuine N3 slow waves (≥ 75 µV) | An artifact is an outlier **relative to epochs of the same stage** |
+| ICA + average reference | Not meaningful for 2–6-channel PSG montages | None; derivations (e.g. `C4-M1`) are kept as recorded |
+| Robust z / correlation across channels | Meaningless with 1–3 EEG channels | Per-channel and per-epoch criteria |
 
-## Loading
+See also [ADR-0002](../docs/decisions/0002-separate-sleep-pipeline.md).
+
+## 2. Loading
+
 | Item | Default | Notes |
 |---|---|---|
-| Channel names | derivations kept (`Fpz-Cz`, `C4-M1`) | `load.keep_derivation_names=true`; the reference electrode defines the signal |
-| Channel types | inferred from the original name (`EOG horizontal` → eog, `EMG submental` → emg) | Override with `load.channel_types` |
-| Montage | none | Bipolar / mastoid-referenced derivations have no single scalp position |
+| Channel names | Derivations kept (`Fpz-Cz`, `C4-M1`) | `load.keep_derivation_names=true`; the reference electrode defines the signal |
+| Channel types | Inferred from the **original** name (`EOG horizontal` → eog, `EMG submental` → emg) | Override with `load.channel_types` |
+| Montage | None | Bipolar and mastoid-referenced derivations have no single scalp position |
 
-## Staging
+## 3. Staging
+
 | Item | Default | Rationale |
 |---|---|---|
 | Epoch | 30 s, fixed | AASM scoring epoch (Berry et al., 2020) |
-| Source | expert scoring when supplied (`--hypnogram`), otherwise automatic | Expert scoring remains the reference standard |
-| R&K → AASM | S3 + S4 → N3; `?`, movement time → unscored (UNS) | Iber et al. (2007); unscored epochs are excluded from every stage total but remain in TIB |
-| Numeric stage codes in CSV | refused | `4` is S4 in R&K but REM in YASA: ambiguous |
-| Annotation alignment | onsets must fall on the 30-s grid from the recording start; EDF+ hypnogram start times are aligned to the recording's | Misaligned scoring is refused, never shifted silently |
-| Automatic staging | YASA `SleepStaging` (Vallat & Walker, 2021), version pinned (0.8.1) | Pretrained LightGBM classifier. The per-epoch probabilities are saved (hypnodensity) |
-| Staging EEG | first available of C4-M1, C3-M2, C4-A1, C3-A2, C4, C3, Fpz-Cz, Cz, Fz | YASA was trained mainly on central derivations; any other channel raises a warning |
-| EMG | used only if it carries ≥ 1 % of its power above 10 Hz | A slow envelope (e.g. a 1 Hz RMS trace upsampled on reading) is not a chin EMG signal |
-| Confidence | max class probability per epoch; fraction below 0.5 reported | **Confidence is not accuracy**: on pure noise the classifier still reported a median confidence of 0.89 |
-| Agreement | accuracy, Cohen's κ, per-stage F1, confusion matrix over epochs scored in both, inside the analysis window | κ is reported because stage prevalence is unbalanced (N2 dominates) |
+| Source | Expert scoring when supplied (`--hypnogram`), otherwise automatic | Expert scoring remains the reference standard |
+| R&K → AASM | S3 + S4 → N3; `?` and movement time → unscored (UNS) | Iber et al. (2007). Unscored epochs are excluded from every stage total but remain in TIB |
+| Numeric stage codes in a CSV | Refused | `4` is S4 in R&K but REM in YASA: ambiguous |
+| Annotation alignment | Onsets must fall on the 30-s grid from recording start; EDF+ hypnogram start times are aligned to the recording's | Misaligned scoring is refused, never shifted silently |
+| Automatic staging | YASA `SleepStaging` (Vallat & Walker, 2021), pinned to 0.8.1 | Pretrained LightGBM classifier; per-epoch probabilities (hypnodensity) are saved |
+| Staging EEG | First available of C4-M1, C3-M2, C4-A1, C3-A2, C4, C3, Fpz-Cz, Cz, Fz | YASA was trained mainly on central derivations; any other channel raises a warning |
+| EMG | Used only if ≥ 1 % of its power lies above 10 Hz | A slow envelope (e.g. a 1 Hz RMS trace upsampled on reading) is not a chin EMG signal |
+| Confidence | Maximum class probability per epoch; the fraction below 0.5 is reported | **Confidence is not accuracy:** on pure noise the classifier still reported a median confidence of 0.89 |
+| Agreement | Accuracy, Cohen's κ, per-stage F1 and confusion matrix, over epochs scored in both hypnograms inside the analysis window | κ is reported because stage prevalence is unbalanced (N2 dominates) |
 
-Known caveat (YASA 0.8.1 with scikit-learn ≥ 1.x): loading the bundled
-classifier raises `InconsistentVersionWarning` (a label encoder saved with
-scikit-learn 0.24.2). The warning is copied into `provenance.json`. Whether
-it affects staging is established empirically by the Sleep-EDF benchmark,
-not assumed.
+> [!NOTE]
+> **Known caveat (YASA 0.8.1 with scikit-learn ≥ 1.x).** Loading the bundled classifier raises `InconsistentVersionWarning`, because a label encoder was saved with scikit-learn 0.24.2. The warning is copied into `provenance.json`. Whether it affects staging is established empirically by the Sleep-EDF benchmark (§8), not assumed.
 
-## Sleep architecture (`sleep_architecture.py`)
-All values are in minutes; one epoch = 0.5 min. The definitions follow the AASM summary
-statistics (Berry et al., 2020).
+## 4. Sleep architecture
+
+`sleep_architecture.py`. All values are in minutes (1 epoch = 0.5 min). The definitions follow the AASM summary statistics (Berry et al., 2020).
 
 | Measure | Definition |
 |---|---|
-| Analysis window | lights-off → lights-on (whole epochs inside); else the whole recording (warning), or the recording trimmed to `tib.trim_wake_min` of wake around sleep |
-| TIB | length of the analysis window, including unscored epochs |
-| Sleep onset | first epoch of N1, N2, N3 or R |
-| SOL | window start → sleep onset |
-| SPT | sleep onset → end of the last sleep epoch |
-| TST | number of N1 + N2 + N3 + R epochs × 0.5 |
-| WASO | wake epochs within SPT |
+| Analysis window | Lights-off → lights-on (whole epochs inside); otherwise the whole recording (with a warning), or the recording trimmed to `tib.trim_wake_min` of wake around sleep |
+| TIB | Length of the analysis window, including unscored epochs |
+| Sleep onset | First epoch of N1, N2, N3 or R |
+| SOL | Window start → sleep onset |
+| SPT | Sleep onset → end of the last sleep epoch |
+| TST | (N1 + N2 + N3 + R epochs) × 0.5 |
+| WASO | Wake epochs within SPT |
 | SE | TST / TIB × 100 |
 | SME | TST / SPT × 100 |
-| Stage % | stage minutes / TST × 100 |
-| Stage latency | first epoch of the stage, reported **both** from sleep onset (AASM REM-latency convention) and from window start |
-| Awakenings | runs of ≥ 1 wake epoch within SPT |
-| Stage shifts / transitions | consecutive pairs of scored epochs |
+| Stage % | Stage minutes / TST × 100 |
+| Stage latency | First epoch of the stage, reported **both** from sleep onset (the AASM REM-latency convention) and from window start |
+| Awakenings | Runs of ≥ 1 wake epoch within SPT |
+| Stage shifts / transitions | Consecutive pairs of scored epochs |
 
-YASA's own `sleep_statistics()["Lat_REM"]` is measured from the start of the
-hypnogram, **not** from sleep onset. This skill names both latencies
-explicitly, and a test pins the difference.
+> [!WARNING]
+> YASA's `sleep_statistics()["Lat_REM"]` is measured from the **start of the hypnogram**, not from sleep onset. This skill names both latencies explicitly, and a test pins the difference.
 
-## Sleep QC (`sleep_qc.py`)
+## 5. Sleep QC
+
+`sleep_qc.py`
+
 | Check | Default | Notes |
 |---|---|---|
-| Duration | ≥ 4 h | `qc.min_duration_h`; shorter (naps) only by explicit choice |
+| Duration | ≥ 4 h | `qc.min_duration_h`; shorter recordings (naps) only by explicit choice |
 | Sampling rate | ≥ 100 Hz | YASA staging and spindle detection need ≥ 100 Hz |
-| Flat channel | robust SD (1.4826 × MAD) of the 0.3–35 Hz signal < 0.5 µV | |
+| Flat channel | Robust SD (1.4826 × MAD) of the 0.3–35 Hz signal < 0.5 µV | |
 | Clipping | > 0.1 % of samples at the channel extreme | |
-| Line noise | 50/60 Hz peak ≥ 10 dB above flanks; drives the automatic notch | Not assessable when Nyquist ≤ 57 Hz (e.g. Sleep-EDF at 100 Hz); this is reported |
-| Epoch artifact | robust z of log(epoch SD) > 4 on any analysed channel, **within stage** (pooled reference for stages with < 10 epochs); or a flat or non-finite epoch | Stage-wise reference: N3 is compared with N3, so large slow waves are kept (tested) |
-| Status | `fail`: too short, sfreq too low, staging EEG flat, or > 20 % of scored epochs are artifact; `warn`: any other issue | On `fail` the pipeline stops after writing QC, the hypnogram and the report (exit 3) unless `--force` is given |
+| Line noise | 50/60 Hz peak ≥ 10 dB above the flanks; drives the automatic notch | Not assessable when Nyquist ≤ 57 Hz (e.g. Sleep-EDF at 100 Hz); this is reported |
+| Epoch artifact | Robust z of log(epoch SD) > 4 on any analysed channel, **within stage** (pooled reference for stages with < 10 epochs); or a flat or non-finite epoch | N3 is compared with N3, so large slow waves are kept (tested) |
+| Status | **`fail`:** too short, sampling rate too low, staging EEG flat, or > 20 % of scored epochs flagged as artifact. **`warn`:** any other issue | On `fail` the pipeline stops after writing QC, the hypnogram and the report (exit 3), unless `--force` is given |
 
-## Stage-specific spectra (`sleep_spectral.py`)
+## 6. Stage-specific spectra
+
+`sleep_spectral.py`
+
 | Item | Default | Rationale |
 |---|---|---|
-| Filter | 0.3–35 Hz zero-phase FIR (Hamming), notch only if line noise is detected | Keeps slow oscillations; no ICA, no re-reference |
+| Filter | 0.3–35 Hz zero-phase FIR (Hamming); notch only if line noise is detected | Keeps slow oscillations; no ICA, no re-reference |
 | PSD | Welch per 30-s epoch, 4-s Hamming windows, 50 % overlap (0.25 Hz resolution) | Welch (1967) |
-| Epochs used | inside the analysis window, scored, not artifact | |
-| Bands | SO 0.5–1, δ 1–4, θ 4–8, α 8–12, σ 12–16, β 16–30 Hz | Common sleep conventions; edges vary across the literature, so report them |
+| Epochs used | Inside the analysis window, scored, not artifact | |
+| Bands | SO 0.5–1 · δ 1–4 · θ 4–8 · α 8–12 · σ 12–16 · β 16–30 Hz | Common sleep conventions; edges vary across the literature, so report them |
 | SWA | 0.5–4.5 Hz absolute power over N2 + N3 | Reported as its own row, `NREM(N2+N3)` |
-| Relative power | band / 0.5–30 Hz power | |
+| Relative power | Band / 0.5–30 Hz power | |
 | Uncertainty | 95 % percentile bootstrap over epochs, 2000 resamples, fixed seed | Within-night precision only |
 | Minimum epochs | 10 clean epochs per stage, otherwise "not estimable" | Avoids unstable numbers from a few epochs |
 
-## Events (`sleep_events.py`)
+## 7. Events
+
+`sleep_events.py`
+
 | Event | Default | Reference |
 |---|---|---|
 | Spindles | YASA `spindles_detect`, N2 + N3, 12–15 Hz, 0.5–2 s, YASA default thresholds | Lacourse et al. (2019) |
 | Slow waves | YASA `sw_detect`, N3, 0.3–1.5 Hz, peak-to-peak 75–350 µV, YASA default half-wave criteria | Massimini et al. (2004); Carrier et al. (2011) |
-| REMs | YASA `rem_detect` on LOC + ROC in REM; skipped (with the reason) without two EOG channels | Agarwal et al. (2005) |
-| Density | events per minute of artifact-free epochs of the searched stages | |
-| Waveforms | peak-locked (spindles) or negative-peak-locked (slow waves) averages per channel | |
+| Rapid eye movements | YASA `rem_detect` on LOC + ROC in REM; skipped (with the reason) without two EOG channels | Agarwal et al. (2005) |
+| Density | Events per minute of artifact-free epochs of the searched stages | |
+| Waveforms | Peak-locked (spindles) or negative-peak-locked (slow waves) averages per channel | |
 
-YASA's default spindle stages are N1 + N2 + N3. This skill passes N2 + N3
-explicitly.
+> [!NOTE]
+> YASA's default spindle stages are N1 + N2 + N3. This skill passes N2 + N3 explicitly.
 
-## Validation
-| Test (`tests/test_sleep.py`) | Ground truth |
+## 8. Validation
+
+**Synthetic ground truth** (`tests/test_sleep.py`)
+
+| Test | Ground truth |
 |---|---|
 | Hand-built 34-epoch hypnogram | TIB 17, SOL 2, SPT 14, TST 13, WASO 1 min; SE = 13/17; REM latency 9 min from onset and 11 min from lights-off; 1 awakening; 7 stage shifts |
 | Cross-check with YASA | TIB, SPT, WASO, TST, SOL, SE, SME identical; YASA `Lat_REM` equals our lights-off latency, not our onset latency |
-| Unscored epochs | stay in TIB, leave TST and stage % (which sum to 100) |
-| R&K mapping, misaligned or numeric scoring | S3/S4 → N3; misaligned onsets and numeric codes refused |
-| Planted spindles (13 Hz, 1 s, 35 µV, 60 events) | recall and precision ≥ 0.9 (peak within 0.2 s); mean frequency 13 ± 0.3 Hz |
-| Planted slow waves (0.8 Hz, 150 µV p-p, 480 cycles) | count and mean peak-to-peak within ± 10 % |
+| Unscored epochs | Stay in TIB; excluded from TST and stage % (which sum to 100) |
+| R&K mapping; misaligned or numeric scoring | S3/S4 → N3; misaligned onsets and numeric codes refused |
+| Planted spindles (13 Hz, 1 s, 35 µV, 60 events) | Recall and precision ≥ 0.9 (peak within 0.2 s); mean frequency 13 ± 0.3 Hz |
+| Planted slow waves (0.8 Hz, 150 µV p-p, 480 cycles) | Count and mean peak-to-peak within ± 10 % |
 | Planted 0.8 Hz power | N3 − N2 (0.5–4 Hz) equals A²/2 = 2812.5 µV² within ± 10 % |
-| Genuine N3 slow waves | never flagged as artifact; a 20× amplitude burst in one epoch is flagged |
-| End to end | all outputs written; inputs hashed and unchanged; no clinical vocabulary in the findings |
-| Reproducibility | two runs give byte-identical tables |
-| Real data | `validation/sleep_edf_benchmark.py` (Sleep-EDF Expanded, expert R&K scoring). Night 1 of SC4001–SC4091 (10 nights, 9,913 epochs; Fpz-Cz + horizontal EOG): median accuracy 80.9 % (IQR 77.6–84.2), median κ 0.729 (IQR 0.687–0.782); median F1: W 0.81, N1 0.43, N2 0.84, N3 0.84, REM 0.84. All 4 pre-registered expectations met. Results in `validation/results/`; interpretation in `docs/sleep_tutorial.md` §9 |
+| Genuine N3 slow waves | Never flagged as artifact; a 20× amplitude burst in one epoch is flagged |
+| End to end | All outputs written; inputs hashed and unchanged; no clinical vocabulary in the findings |
+| Reproducibility | Two runs give byte-identical tables |
+
+**Real data** (`validation/sleep_edf_benchmark.py`)
+
+| | |
+|---|---|
+| Data | Sleep-EDF Expanded, expert R&K scoring; night 1 of SC4001–SC4091 (10 nights, 9,913 epochs); Fpz-Cz + horizontal EOG |
+| Accuracy | Median 80.9 % (IQR 77.6–84.2) |
+| Cohen's κ | Median 0.729 (IQR 0.687–0.782) |
+| Median F1 | W 0.81 · N1 0.43 · N2 0.84 · N3 0.84 · REM 0.84 |
+| Pre-registered expectations | All 4 met |
+| Files | Results in `validation/results/`; interpretation in `docs/sleep_tutorial.md` §9 |
 
 ## References
+
 - Agarwal R, Takeuchi T, Laroche S, Gotman J (2005). Detection of rapid-eye movements in sleep studies. *IEEE Trans Biomed Eng* 52:1390–1396.
 - Agnew HW, Webb WB, Williams RL (1966). The first night effect: an EEG study of sleep. *Psychophysiology* 2:263–266.
 - Berry RB et al. (2020). *The AASM Manual for the Scoring of Sleep and Associated Events*, version 2.6. American Academy of Sleep Medicine.
