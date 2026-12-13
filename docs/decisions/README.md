@@ -25,4 +25,4 @@ Every record has the same sections:
 
 ## Adding a record
 
-Copy [`0000-template.md`](0000-template.md) to the next free number, with a short kebab-case title (`0005-short-title.md`). Fill in every section, then add a row to the index above.
+Create the next free number with a short kebab-case title (`0005-short-title.md`), follow the sections above, and add a row to the index.
