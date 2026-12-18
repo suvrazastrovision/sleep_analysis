@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  <a href="https://github.com/suvrazastrovision/sleep_analysis/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/suvrazastrovision/sleep_analysis/tests.yml?branch=main&label=tests&logo=github" alt="tests"></a>
+  <a href="https://github.com/suvrazastrovision/sleep_analysis/actions/workflows/tests.yml"><img src="https://github.com/suvrazastrovision/sleep_analysis/actions/workflows/tests.yml/badge.svg?branch=main" alt="tests"></a>
   <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white" alt="Python 3.11 | 3.12">
   <a href="validation/results/"><img src="https://img.shields.io/badge/staging%20%CE%BA-0.73%20vs%20experts-4b1fa8" alt="Staging kappa 0.73 vs expert scoring"></a>
   <img src="https://img.shields.io/badge/built%20on-MNE--Python%20%C2%B7%20YASA-1fa9c9" alt="Built on MNE-Python and YASA">
