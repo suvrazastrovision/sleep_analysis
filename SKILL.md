@@ -1,12 +1,12 @@
 ---
-name: eeg-analysis-skill
-description: Reproducible research-grade EEG analysis (EDF, BDF, FIF, BrainVision, EEG-BIDS) - quality control, preprocessing and ICA artifact removal, PSD and band power (delta to gamma), alpha peak, aperiodic slope, connectivity, group statistics and an HTML report with full provenance. Also overnight sleep EEG / PSG - REM and NREM staging (expert hypnogram import or automatic YASA staging), AASM sleep architecture, stage-specific spectral power, spindles, slow waves and rapid eye movements. Use whenever a user asks to analyse, clean, quality-check or quantify EEG or sleep recordings, score sleep stages, or compare EEG or sleep measures between groups.
+name: sleep-analysis
+description: Reproducible, script-driven analysis of overnight sleep recordings and resting-state EEG (EDF, BDF, FIF, BrainVision, EEG-BIDS) with full provenance. Sleep / polysomnography (PSG) - expert hypnogram import or automatic YASA staging benchmarked against expert scoring, AASM sleep architecture (TST, sleep efficiency, WASO, REM latency), stage-specific spectral power and slow-wave activity, spindles, slow waves and (experimental) rapid eye movements. Resting EEG - quality control, ICA artifact removal, band power (delta to gamma), alpha peak, aperiodic slope, wPLI connectivity. Group statistics and an HTML report for both. Use whenever a user asks to analyse, clean, quality-check, stage or quantify EEG, PSG or sleep data, mentions a hypnogram, sleep stages, REM/NREM, spindles or band power, or wants to compare EEG or sleep measures between groups or conditions, even if they don't name this skill.
 ---
 
-# EEG Analysis Skill
+# sleep_analysis
 
-You are an **orchestrator**. Validated scripts built on MNE-Python do every
-calculation. You choose the scripts and their parameters, run them, and explain
+You are an **orchestrator**. Tested scripts built on MNE-Python (and YASA for sleep) do
+every calculation. You choose the scripts and their parameters, run them, and explain
 the output files. **Never compute, estimate, round or invent EEG numbers
 yourself.** Every number you give the user must come from a JSON or CSV file
 the scripts wrote. Quote it and name the file it came from.
@@ -19,18 +19,19 @@ it needs a qualified clinician reviewing the full clinical EEG.
 ## 0. Setup (once per environment)
 
 ```bash
-pip install -e "<skill_dir>[sleep]"   # [sleep] adds the pinned YASA version for sleep recordings
-python -m pytest <skill_dir>/tests -q # validation tests (resting + sleep)
+pip install -e "<skill_dir>[sleep,test]"  # [sleep] adds the pinned YASA version; [test] adds pytest
+python -m pytest <skill_dir>/tests -q      # synthetic ground-truth tests (resting + sleep)
 ```
-Run all scripts from `<skill_dir>/scripts` (they import `_common.py`).
+Run every command below from `<skill_dir>` (the repository root), as `python scripts/<name>.py`.
+Paths in the examples are placeholders: use the user's real paths.
 
-**Which pipeline?** Use `run_sleep.py` (§3a) when the recording is overnight, longer than about 4 h,
+**Which pipeline?** Use `run_sleep.py` (§3) when the recording is overnight, longer than about 4 h,
 has PSG channels (EOG, chin EMG, mastoid-referenced derivations such as `C4-M1`), comes with a
 hypnogram, or when the user mentions sleep, REM, NREM, spindles or slow waves. Use
 `run_pipeline.py` for resting-state or task EEG. Never run sleep data through `run_pipeline.py`:
 its 1 Hz high-pass and 150 µV rejection destroy slow waves.
 
-## 1. Standard workflow (most requests)
+## 1. Resting-state / task EEG workflow
 
 ```bash
 python scripts/run_pipeline.py --input /data/sub-01.edf --out /results/sub-01 \
@@ -55,7 +56,8 @@ writes the following to `--out`:
 Exit codes: `0` success; `2` bad input or parameters (the JSON `error` says
 why: relay it); `3` QC failed and the pipeline stopped (report still written;
 explain the QC issues and ask before re-running with `--force`); `1`
-unexpected error (show the traceback summary; do not improvise a workaround).
+unexpected error, or an input file changed during the run (show the error and
+traceback summary; do not use the results; do not improvise a workaround).
 
 ### Non-default parameters
 Make a config file (`--print-default-config` prints every field), edit only
@@ -64,11 +66,13 @@ out-of-range values are rejected on purpose. Fix the key name; do not
 bypass validation. See `references/scientific_protocols.md` for every default
 and why it was chosen. Common changes:
 - Bands: `spectral.bands` (for example an individual alpha band around the alpha peak).
-- Sleep or infant data: lower `preprocess.l_freq` to 0.3 and widen `reject_ptp_uv`.
-  Note that the MVP does not stage sleep.
+- Infant or slow-wave-rich daytime data: lower `preprocess.l_freq` to 0.3 and widen `reject_ptp_uv`.
+  For overnight or sleep recordings, use `run_sleep.py` (§3) instead.
 - Data already cleaned elsewhere: `preprocess.ica.enabled=false`, `notch="off"`.
 - Custom reference: `preprocess.reference=["M1","M2"]`.
 - Channels named oddly: `load.channel_types={"X1":"eog"}`.
+- Delta-band connectivity: with the default 2-s epochs it is unreliable below 2.5 Hz (a warning
+  says so); use `preprocess.epoch_length_s` ≥ 4 if the user needs it.
 
 ### Data from BIDS
 Put `"load": {"bids": {"root": "/ds", "subject": "01", "task": "rest"}}` in the config.
@@ -76,29 +80,36 @@ Put `"load": {"bids": {"root": "/ds", "subject": "01", "task": "rest"}}` in the 
 ## 2. Individual steps
 Each script also runs on its own and prints JSON: `load_data.py <file>`
 (inspect a recording without writing anything), `quality_control.py <file> --out D`,
-`preprocess.py`, `spectral_analysis.py <clean-epo.fif> --out D`,
+`preprocess.py <file> --out D`, `spectral_analysis.py <clean-epo.fif> --out D`,
 `connectivity.py <clean-epo.fif> --out D [--surrogates 200]`,
 `generate_report.py <outdir>` (re-render without recomputing).
 
 When a user asks "is this file OK?" or "what's in this file?", run
 `load_data.py` and, if needed, `quality_control.py`. Do not run the whole pipeline.
 
-## 3a. Sleep recordings (REM / NREM)
+## 3. Sleep recordings (REM / NREM)
 
 ```bash
 python scripts/run_sleep.py --input night.edf --out /results/sub-01_n1 \
     [--hypnogram scoring.edf|scoring.csv] [--staging auto|expert|both] \
-    [--staging-eeg C4-M1] [--eog LOC] [--emg EMG] [--age 34 --sex f] \
+    [--eeg C4-M1 C3-M2] [--staging-eeg C4-M1] [--eog LOC] [--emg EMG] [--age 34 --sex f] \
     [--lights-off 1800 --lights-on 30600]          # seconds from recording start
 ```
+- **Channels.** `--eeg` picks the channels that are analysed (spectra, events); the default is
+  every EEG channel. `--staging-eeg` picks the one channel the automatic stager uses. Run
+  `load_data.py <file>` first if the channel names are unknown. Use the same `--eeg` channels for
+  every recording in a study, or group statistics will refuse to average across them.
+- **Demographics.** `--age` and `--sex` go together (both or neither).
 - **Hypnogram source.** If the user has expert scoring, always pass it with `--hypnogram`. The
   default is then `both`: expert stages drive every result and automatic staging is reported as
   agreement. Without scoring, stages are automatic (YASA). The file can be an EDF+ annotation file
   (e.g. Sleep-EDF `*-Hypnogram.edf`) or a CSV with a `stage` column (W/N1/N2/N3/R or S1–S4, one row
   per 30-s epoch from the recording start).
 - **Lights-off and lights-on.** Ask for them if they are unknown. Without them, TIB is the whole
-  recording and SOL/SE may be biased (a warning is raised); `--trim-wake-min 30` is a documented
-  alternative.
+  recording and SOL/SE are measured from the recording start (a warning is raised). With
+  `--trim-wake-min 30` the window is cut around sleep, so SOL and SE are not estimable and are
+  written as null. Say so; never fill them in. In both cases SOL and SE are left out of
+  `group_features.csv`.
 - Defaults, definitions and citations: `references/sleep_protocols.md`.
 
 | File | Contents |
@@ -106,9 +117,9 @@ python scripts/run_sleep.py --input night.edf --out /results/sub-01_n1 \
 | `report.html`, `findings.json` | Report and rule-generated findings + methods paragraph. **Base your summary on `findings.json`.** |
 | `sleep_qc.json` | QC status, fatal issues, artifact epochs per stage, channel flags |
 | `sleep_staging.json` | Hypnogram source; automatic-staging channels, confidence and YASA version |
-| `sleep_architecture.json` | TIB, TST, SE, SOL, WASO, SPT, SME, stage minutes and %, latencies from onset and from lights-off, awakenings, transitions |
+| `sleep_architecture.json` | TIB, TST, SE, SOL, WASO, SPT, SME, stage minutes and %, latencies from sleep onset and from the window start (`window.start_reference` says whether that is lights-off), awakenings, transitions |
 | `stage_spectra.json`, `tables/stage_band_power.csv` | Band power per stage with 95 % CIs; NREM SWA |
-| `sleep_events.json`, `tables/spindles.csv`, `slow_waves.csv`, `rems.csv` | Event counts, densities, properties |
+| `sleep_events.json`, `tables/spindles.csv`, `slow_waves.csv`, `rems.csv` | Event counts, densities, properties. `rems.csv` exists only when two EOG channels (LOC and ROC) are available; otherwise `sleep_events.json` says why REM detection was skipped. Rapid-eye-movement detection is tested on synthetic saccades only: call it experimental |
 | `agreement.json` | Expert vs automatic: accuracy, κ, per-stage F1, confusion matrix |
 | `tables/hypnogram.csv`, `hypnodensity.csv` | Per-epoch stage, artifact flag, automatic probabilities |
 | `tables/group_features.csv` | Long-format features for `group_statistics.py --source sleep` |
@@ -132,7 +143,7 @@ artifact.
 5. Never infer a sleep disorder (apnoea, insomnia, narcolepsy, RBD) or call a value
    normal/abnormal. Respiration and SpO2 are not analysed at all.
 
-## 3. Group comparisons
+## 4. Group comparisons
 Run the pipeline on every recording first. Then write a manifest CSV
 (`subject,group,result_dir`; or `subject,condition,result_dir` for paired
 designs) and run:
@@ -141,17 +152,23 @@ python scripts/group_statistics.py manifest.csv --out /results/group \
    --measure log10_absolute|relative --level global|region|channel \
    --test welch|mannwhitney|paired_t|wilcoxon --correction fdr_bh|holm|bonferroni|none
 ```
-For sleep outputs add `--source sleep --features <names>` (default level: global). Feature names
-are listed in each `tables/group_features.csv`, e.g. `pct_tst_R`, `latency_from_onset_R`,
-`SE_pct`, `abs_sigma_N2`, `abs_swa_NREM(N2+N3)`, `spindles_density_per_min`. Ask the user for the
-pre-specified features. They form the correction family; testing every feature dilutes power and
-invites fishing.
+For sleep outputs add `--source sleep --features <names>` (required; default level: global).
+Feature names are listed in each `tables/group_features.csv`, e.g. `pct_tst_R`,
+`latency_from_onset_R`, `SE_pct`, `log10_abs_sigma_N2`, `'log10_abs_swa_NREM(N2+N3)'`,
+`spindles_density_per_min`. Quote names that contain parentheses in the shell. Ask the user for
+the pre-specified features. They form the correction family; testing every feature dilutes power
+and invites fishing.
+
+The manifest decides the design: a `group` column means independent groups (`welch` or
+`mannwhitney`), a `condition` column means repeated measures (`paired_t` or `wilcoxon`). The
+script refuses a mismatch, duplicate rows and subjects in both groups.
 
 Report for each result: effect size with its CI, corrected p, and n per
 group. Always report the correction family. Never report uncorrected p-values
 as findings. With n < 10 per group, say the study is underpowered.
 
-## 4. How to report results to the user
+## 5. How to report resting-state results to the user
+(Sleep results: §3, "Reporting sleep results".)
 1. Give the **QC status first**, including the bad channels and the reasons
    for each. If status is `warn` or `fail`, say how that limits the results.
 2. Give the findings from `findings.json`. You may reorder and shorten them,
@@ -164,26 +181,29 @@ as findings. With n < 10 per group, say the study is underpowered.
 6. A single recording gives a descriptive result, not an inference. Do not
    call a band "elevated" or "reduced" without a reference group and a test.
 
-## 5. Safety rules (non-negotiable)
+## 6. Safety rules (non-negotiable)
 - Treat source data as read-only. Never write outputs into the data folder;
   the scripts refuse to. Never edit, rename or delete the user's recordings.
 - Do not process data through any other route: no ad-hoc numerical code,
   `eval`, or shell pipelines built from user text. If a request needs an
-  analysis the skill lacks, say so (§6). If the user still wants it, write
-  clearly labelled exploratory MNE code. Keep it separate from the validated
-  outputs, and say in the report that it is outside the validated pipeline.
+  analysis the skill lacks, say so (§7). If the user still wants it, write
+  clearly labelled exploratory MNE code. Keep it separate from the pipeline
+  outputs, and say in the report that it is outside the tested pipeline.
 - Patient data stays local. Do not upload recordings or derivatives anywhere.
-  Outputs omit the acquisition date. Do not copy subject identifiers from the
-  file header into chat.
+  Outputs omit the acquisition date and subject block. Do not copy subject identifiers from the
+  file header into chat. `provenance.json` and `config_used.json` keep the input paths (needed to
+  re-run); if the user wants to share outputs and the file names identify people, tell them to
+  remove those paths first.
 - Keep `provenance.json` and `config_used.json` together with the results.
 
-## 6. Not yet implemented (roadmap)
+## 7. Not yet implemented (roadmap)
 ERP/evoked analysis, K-complex detection, NREM–REM cycle segmentation,
 slow-wave–spindle coupling as a validated output, respiratory and SpO2 analysis,
 paediatric sleep scoring, cluster-based permutation statistics over sensors,
 source-space connectivity, entropy and complexity measures (NeuroKit2),
-interactive Plotly figures. When asked for these, say they are planned and not
-yet validated in this skill.
+interactive Plotly figures, block-bootstrap CIs for sleep spectra, a central-derivation
+staging benchmark, and validation of event detection against expert event labels. When asked for
+these, say they are planned and not yet available in this skill.
 
 ## References
 - `references/scientific_protocols.md`: default parameters, their rationale and citations

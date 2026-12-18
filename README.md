@@ -27,9 +27,9 @@ expert scoring.
 |---|---|---|
 | **Hypnogram** | Expert scoring (EDF+ or CSV; R&K → AASM, S3+S4 → N3), or YASA automatic staging with hypnodensity; agreement (accuracy, κ, F1) when both exist | 30-s epochs; `?` and movement time → unscored |
 | **Architecture** | TIB, TST, SPT, SE, SME, SOL, WASO, awakenings, stage min and % of TST, latencies, transition matrix | AASM definitions; REM latency from sleep onset |
-| **QC** | Flat, clipped and line-noise channels; stage-relative epoch artifacts (robust z within each stage, so N3 slow waves are kept) | \|z\| > 4; fail if > 20 % of epochs are bad |
+| **QC** | Flat, clipped and line-noise channels; stage-relative epoch artifacts (robust z within each stage, so N3 slow waves are kept) | \|z\| > 4 (two-sided); fail if > 20 % of epochs are bad |
 | **Spectra** | Welch PSD per stage; absolute and relative band power with bootstrap 95 % CIs; NREM (N2+N3) SWA | 0.3–35 Hz; 4-s Hamming windows; SWA 0.5–4.5 Hz; ≥ 10 clean epochs per stage |
-| **Events** | Spindles, slow waves, rapid eye movements (YASA): density, frequency, amplitude, duration, average waveforms | Spindles 12–15 Hz, 0.5–2 s, N2+N3; slow waves 0.3–1.5 Hz, 75–350 µV p-p, N3 |
+| **Events** | Spindles, slow waves and (experimental, needs LOC + ROC) rapid eye movements (YASA): density, frequency, amplitude, duration, average waveforms | Spindles 12–15 Hz, 0.5–2 s, N2+N3; slow waves 0.3–1.5 Hz, 75–350 µV p-p, N3 |
 | **Groups** | Welch/Mann-Whitney/paired tests, Hedges g, FDR, on any sleep feature | `group_statistics.py --source sleep` |
 
 Each output is written to JSON or CSV, along with a self-contained HTML report, figures (PNG + vector PDF, 300 dpi), a
@@ -40,7 +40,7 @@ rationale and its citation are listed in [`references/sleep_protocols.md`](refer
 
 Automatic staging vs expert scoring, Sleep-EDF Expanded SC4001–SC4091, night 1
 (10 nights, 9,913 epochs, Fpz-Cz + horizontal EOG, no tuning). Expectations were
-[pre-registered](validation/sleep_expectations.md); all four were met.
+[written before the run](validation/sleep_expectations.md); all four were met on medians (two miss on one night, which is disclosed).
 
 | Median (IQR) | Accuracy | κ | F1 W | F1 N1 | F1 N2 | F1 N3 | F1 REM |
 |---|---|---|---|---|---|---|---|
@@ -57,7 +57,7 @@ pip install -e ".[sleep]"          # Python ≥ 3.10; YASA pinned to 0.8.1
 
 python scripts/run_sleep.py \
   --input night.edf --hypnogram scoring.edf \
-  --staging both --eeg C4-M1 --eog LOC \
+  --staging both --eeg C4-M1 C3-M2 --staging-eeg C4-M1 --eog LOC \
   --lights-off 1800 --lights-on 30600 \
   --out results/night1
 ```
@@ -71,7 +71,8 @@ write-up for a manuscript.
 <details>
 <summary><b>Limitations</b></summary>
 
-- Automatic staging is validated on Fpz-Cz (Sleep-EDF); central-derivation validation is pending.
+- Automatic staging is benchmarked on Fpz-Cz only (Sleep-EDF, 10 healthy adults aged 25–34); a central-derivation benchmark is pending.
+- Rapid-eye-movement detection is tested on synthetic saccades only, and the example night has no LOC/ROC pair.
 - Spindle and slow-wave detection are validated on synthetic signals with planted events,
   not yet against expert event labels.
 - Not validated for paediatric recordings or wearables.
@@ -95,8 +96,9 @@ sleep, so sleep recordings always go through `run_sleep.py`. See [`SKILL.md`](SK
 
 - **The agent never calculates.** Scripts compute; the agent runs them and quotes their output files.
 - **Fail loudly.** Unknown parameters, out-of-range values and failed QC stop the run with a readable error.
-- **Reproducible.** Fixed seeds and saved configuration; a test checks that re-runs are byte-identical.
-- **Tested against ground truth.** Exact hypnograms and planted spindles and slow waves run in CI on every push.
+- **Reproducible.** Fixed seeds, saved configuration and input hashes; a test checks that re-running gives byte-identical result tables.
+- **Tested against ground truth.** Hand-computed hypnograms and planted spindles, slow waves and eye movements run in CI on every push.
+- **Private by default.** Derivatives carry no acquisition date or subject block; outputs refuse to land in, or around, the data folder.
 
 The reasoning is in [`docs/decisions/`](docs/decisions/).
 
@@ -105,8 +107,9 @@ scripts/       run_sleep.py + sleep_* modules; resting pipeline; shared loader a
 references/    protocols, defaults, citations, interpretation rules
 docs/          tutorial and decision records
 examples/      complete output of one public night
-validation/    Sleep-EDF benchmark, pre-registered expectations, results
+validation/    Sleep-EDF benchmark, expectations set before the run, results
 tests/         synthetic ground truth, format, reproducibility and security tests
+evals/         agent-behaviour cases for the skill (claude plugin eval layout)
 ```
 
 </details>
@@ -115,4 +118,4 @@ tests/         synthetic ground truth, format, reproducibility and security test
 
 Cite via [`CITATION.cff`](CITATION.cff) (GitHub's "Cite this repository" button), together with YASA
 (Vallat & Walker, 2021, *eLife*) and MNE-Python (Gramfort et al., 2013). Code: BSD 3-Clause.
-Example outputs are derived from Sleep-EDF Expanded (Kemp et al., 2000; PhysioNet), ODC-By 1.0.
+Example outputs are derived from Sleep-EDF Expanded (Kemp et al., 2000; PhysioNet, [doi:10.13026/C2X676](https://doi.org/10.13026/C2X676)), ODC-By 1.0.

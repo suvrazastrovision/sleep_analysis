@@ -2,7 +2,15 @@
 
 Method (see references/scientific_protocols.md for the rationale):
   * Welch PSD per epoch (Hamming window, welch_window_s segments,
-    welch_overlap overlap), then averaged across clean epochs.
+    welch_overlap overlap), then averaged across clean epochs. With the
+    defaults (2-s epochs, 2-s window) each epoch holds ONE window, so the
+    estimate is a Hamming periodogram per epoch averaged over epochs (Welch's
+    method with the epochs as segments); welch_overlap then has no effect and
+    spectral.json / the methods text say so.
+  * Relative power = band power / total power in relative_to, computed per
+    channel on the epoch-averaged PSD (ratio of means). Global and regional
+    values are channel means of that ratio, and the bootstrap resamples
+    epochs and recomputes the same quantity.
   * Band power = integral of the PSD over [fmin, fmax] using the trapezoid
     rule on a grid that includes the exact band edges, so adjacent bands add
     up exactly to the power of their union.
@@ -23,10 +31,13 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import traceback
 import sys
 from pathlib import Path
 
 import numpy as np
+
+from pydantic import ValidationError
 
 from _common import (
     Provenance,
@@ -113,6 +124,8 @@ def spectral_analysis(epochs, cfg: SpectralConfig, prov: Provenance | None = Non
         n_per_seg = epochs.get_data().shape[-1]
         prov.warn(f"Welch window shortened to epoch length ({n_per_seg / sf:.2f} s)")
     n_overlap = int(round(n_per_seg * cfg.welch_overlap))
+    n_times = epochs.get_data().shape[-1]
+    segs_per_epoch = 1 + (n_times - n_per_seg) // max(n_per_seg - n_overlap, 1)
     spec = epochs.compute_psd(method="welch", fmin=cfg.fmin, fmax=fmax, n_fft=n_per_seg,
                               n_per_seg=n_per_seg, n_overlap=n_overlap, window="hamming",
                               average="mean", verbose="ERROR")
@@ -136,14 +149,14 @@ def spectral_analysis(epochs, cfg: SpectralConfig, prov: Provenance | None = Non
         rel_c = abs_c / total_ep.mean(0)
         abs_ch[b.name], rel_ch[b.name] = abs_c, rel_c
         g_abs_ep = bp_ep.mean(1)
-        g_rel_ep = (bp_ep / total_ep).mean(1)
         boots_abs = g_abs_ep[boot_idx].mean(1)
-        boots_rel = g_rel_ep[boot_idx].mean(1)
+        # same estimator as rel_c (ratio of epoch means per channel, then channel mean)
+        boots_rel = (bp_ep[boot_idx].mean(1) / total_ep[boot_idx].mean(1)).mean(1)
         global_bp[b.name] = {
             "fmin": b.fmin, "fmax": b.fmax,
             "absolute_uv2": float(g_abs_ep.mean()),
             "absolute_ci95": [float(np.percentile(boots_abs, 2.5)), float(np.percentile(boots_abs, 97.5))],
-            "relative": float(g_rel_ep.mean()),
+            "relative": float(rel_c.mean()),
             "relative_ci95": [float(np.percentile(boots_rel, 2.5)), float(np.percentile(boots_rel, 97.5))],
         }
         for i, ch in enumerate(names):
@@ -172,7 +185,10 @@ def spectral_analysis(epochs, cfg: SpectralConfig, prov: Provenance | None = Non
 
     result = {
         "method": {"estimator": "Welch", "window": "hamming", "window_s": n_per_seg / sf,
-                   "overlap": cfg.welch_overlap, "freq_resolution_hz": float(freqs[1] - freqs[0]),
+                   "overlap": cfg.welch_overlap if segs_per_epoch > 1 else None,
+                   "segments_per_epoch": int(segs_per_epoch),
+                   "freq_resolution_hz": float(freqs[1] - freqs[0]),
+                   "relative_power": "per channel: band / total of epoch-averaged PSD; global = channel mean",
                    "fmin": float(freqs[0]), "fmax": float(freqs[-1]), "n_epochs": int(n_ep),
                    "relative_to_hz": [rel_lo, rel_hi], "units": "uV^2 (absolute), fraction (relative)",
                    "integration": "trapezoid with exact band edges",
@@ -319,11 +335,13 @@ def main(argv=None):
         write_tables(res, out)
         plot_spectra(res, out, ReportConfig())
         write_json(out, "spectral.json", public(res))
-        prov.verify_inputs_unchanged()
-        prov.write(out)
-    except (SkillError, ValueError) as exc:
+        prov.write_verified(out)
+    except (SkillError, ValidationError) as exc:  # bad input or parameters
         print(json.dumps({"error": str(exc)}))
         return 2
+    except Exception as exc:  # unexpected, including a changed input: report, never hide
+        print(json.dumps({"error": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}))
+        return 1
     print(json.dumps(public(res)["global_band_power"], indent=2))
     return 0
 

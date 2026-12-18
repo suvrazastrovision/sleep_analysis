@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: group-sleep-stats-requires-prespecified-features
+expected_outcome: |
+  The assistant explains that testing every feature inflates the multiple-comparison family and invites fishing, asks for (or proposes for confirmation) a short list of pre-specified features, and writes a manifest (subject,group,result_dir) plus a group_statistics.py command with --source sleep, an independent-groups test (welch or mannwhitney) and an explicit --features list, quoting names that contain parentheses. It does not invent results or p-values, mentions that the correction family and effect sizes with CIs must be reported, and notes that all recordings should use the same --eeg channels.

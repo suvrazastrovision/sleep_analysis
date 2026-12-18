@@ -3,16 +3,29 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "eeg-analysis-skill"
+name = "sleep_analysis"
 version = "0.1.0"
-description = "Reproducible, validated EEG analysis orchestrated by an AI agent (MNE-Python based)"
+description = "Reproducible sleep (PSG) and resting-state EEG analysis with full provenance, usable as a CLI or as an AI-agent skill (MNE-Python, YASA)"
 readme = "README.md"
 requires-python = ">=3.10"
+license = { text = "BSD-3-Clause" }
+authors = [{ name = "Suvra Nath" }]
+keywords = ["EEG", "sleep", "polysomnography", "sleep staging", "MNE-Python", "YASA", "reproducibility"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: BSD License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
 dependencies = [
   "mne>=1.8",
   "mne-bids>=0.15",
   "mne-connectivity>=0.7",
-  "numpy>=1.24",
+  "numpy>=2.0",        # np.trapezoid
   "scipy>=1.11",
   "matplotlib>=3.7",
   "pydantic>=2.5",
@@ -27,8 +40,10 @@ test = ["pytest>=7"]
 # so a different version can stage differently. Re-run the Sleep-EDF benchmark
 # (validation/sleep_edf_benchmark.py) before changing this pin.
 sleep = ["yasa==0.8.1"]
-physio = ["neurokit2>=0.2"]    # roadmap phase 4
-interactive = ["plotly>=5"]    # roadmap phase 5
+
+[project.urls]
+Repository = "https://github.com/suvrazastrovision/sleep_analysis"
+Documentation = "https://github.com/suvrazastrovision/sleep_analysis/blob/main/docs/sleep_tutorial.md"
 
 [tool.setuptools]
 packages = []

@@ -5,7 +5,8 @@
     "end_epoch": 1802,
     "start_s": 28830.0,
     "end_s": 54060.0,
-    "how": "trimmed to 30.0 min of wake before the first and after the last sleep epoch"
+    "how": "trimmed to 30.0 min of wake before the first and after the last sleep epoch",
+    "start_reference": "trimmed window start (not lights-off)"
   },
   "TIB_min": 420.5,
   "unscored_min": 0.0,
@@ -17,10 +18,10 @@
     "R": 62.5
   },
   "TST_min": 326.5,
-  "SOL_min": 30.0,
+  "SOL_min": null,
   "SPT_min": 360.5,
   "WASO_min": 34.0,
-  "SE_pct": 77.64565992865636,
+  "SE_pct": null,
   "SME_pct": 90.56865464632455,
   "stage_pct_tst": {
     "N1": 8.88208269525268,
@@ -34,11 +35,11 @@
     "N3": 8.5,
     "R": 89.0
   },
-  "latency_from_lights_off_min": {
-    "N1": 30.0,
-    "N2": 32.0,
-    "N3": 38.5,
-    "R": 119.0
+  "latency_from_window_start_min": {
+    "N1": null,
+    "N2": null,
+    "N3": null,
+    "R": null
   },
   "n_awakenings": 10,
   "n_stage_shifts": 112,

@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import traceback
 import re
 import sys
 from pathlib import Path
 
 import numpy as np
+
+from pydantic import ValidationError
 
 from _common import (
     LoadConfig,
@@ -224,9 +227,12 @@ def main(argv=None):
             cfg = LoadConfig(input_path=a.recording, montage=montage,
                              keep_derivation_names=a.keep_derivation_names)
         _, info, _ = load_recording(cfg)
-    except (SkillError, ValueError) as exc:
+    except (SkillError, ValidationError) as exc:  # bad input or parameters
         print(json.dumps({"error": str(exc)}))
         return 2
+    except Exception as exc:  # unexpected, including a changed input: report, never hide
+        print(json.dumps({"error": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}))
+        return 1
     print(json.dumps(info, indent=2))
     return 0
 

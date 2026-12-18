@@ -1,8 +1,8 @@
-# Pre-registered expectations: Sleep-EDF benchmark
+# Expectations set before the run: Sleep-EDF benchmark
 
 | | |
 |---|---|
-| **Status** | ✅ Completed. All 4 expectations met |
+| **Status** | ✅ Completed. All 4 expectations met as evaluated (on medians); 2 and 3 each miss on one night (SC4051), see the note below |
 | **Benchmark** | Automatic sleep staging (YASA 0.8.1) vs expert scoring |
 | **Data** | Sleep-EDF Expanded, Sleep Cassette subset, night 1 of SC4001–SC4091 |
 | **Script** | [`sleep_edf_benchmark.py`](sleep_edf_benchmark.py) |
@@ -10,9 +10,11 @@
 | **Interpretation** | [`docs/sleep_tutorial.md` §9](../docs/sleep_tutorial.md#9-how-good-is-the-automatic-staging-benchmark) |
 
 > [!IMPORTANT]
-> Written **before** the benchmark was run on any Sleep-EDF night. Do not edit after results exist; add a dated amendment section instead.
+> Part A was written **before** the benchmark was run on any Sleep-EDF night. Do not edit it after results exist; add a dated amendment instead.
+>
+> **Limit on this claim.** Part A was committed in the same commit as the results (`afd6b92`), so the order cannot be verified independently from the repository history. It is an internal analysis plan, not a time-stamped registration (for example on OSF). Future benchmarks will commit or tag the expectations before the run.
 
-**Contents:** [Scorecard](#scorecard) · [Part A: pre-registration](#part-a-pre-registration-written-before-the-run) · [Part B: outcome](#part-b-outcome-added-after-the-run) · [Revision history](#revision-history)
+**Contents:** [Scorecard](#scorecard) · [Part A: expectations](#part-a-expectations-written-before-the-run) · [Part B: outcome](#part-b-outcome-added-after-the-run) · [Revision history](#revision-history)
 
 ---
 
@@ -21,16 +23,16 @@
 | # | Expectation | Threshold | Observed (10 nights) | Verdict |
 |---|---|---|---|---|
 | 1 | **Primary:** agreement with experts | Median κ ≥ 0.60 | **0.729** (IQR 0.687–0.782) | ✅ Met |
-| 2 | N1 is the hardest stage | Lowest per-stage F1 | **0.432** (next lowest: W 0.814) | ✅ Met |
-| 3 | N2 and wake are reliable | F1 ≥ 0.75 | N2 **0.839** · W **0.814** (medians) | ✅ Met |
+| 2 | N1 is the hardest stage | Lowest per-stage F1 | Median **0.432** (next lowest median: W 0.814). Per night: 9/10 (SC4051: N3 0.398 < N1 0.477) | ✅ Met on medians |
+| 3 | N2 and wake are reliable | F1 ≥ 0.75 | Median N2 **0.839** · W **0.814**. Per night: 9/10 (SC4051: N2 0.744) | ✅ Met on medians |
 | 4 | Robustness | No crash (exit code 1) | **10/10** exit code 0 | ✅ Met |
 
 > [!NOTE]
-> **Reported, though no expectation covered it:** one night, SC4051, fell below the thresholds, with κ 0.577 and N2 F1 0.744. Expectations 1 and 3 are defined on medians, so they are still met.
+> **How expectations 2 and 3 were evaluated.** Expectation 1 is defined on the median. Expectations 2 and 3 (Part A) do not say whether they apply per night or to the median. They were evaluated on medians, and **that reading was chosen after the run**. Read per night, each is met on 9 of 10 nights. The exception both times is SC4051 (κ 0.577, N2 F1 0.744, N3 F1 0.398 < N1 F1 0.477), the weakest night on every metric.
 
 ---
 
-## Part A: Pre-registration (written before the run)
+## Part A: Expectations (written before the run)
 
 > The wording below is the original text. Only its layout has changed (see [Revision history](#revision-history)).
 
@@ -77,7 +79,7 @@ How closely does the skill's automatic staging (YASA 0.8.1, pinned) agree with e
 | # | Result | Verdict |
 |---|---|---|
 | 1 | Median κ 0.729 (IQR 0.687–0.782). One night (SC4051) had κ 0.577. | ✅ **Met** |
-| 2 | N1 has the lowest median F1 (0.432). | ✅ **Met** |
+| 2 | N1 has the lowest median F1 (0.432). On SC4051, N3 (0.398) was below N1 (0.477). | ✅ **Met** on medians |
 | 3 | Median F1 N2 0.839 and W 0.814. One night (SC4051) had N2 F1 0.744. | ✅ **Met** on medians |
 | 4 | No crashes. | ✅ **Met** |
 
@@ -89,8 +91,9 @@ Full numbers: `validation/results/`. Interpretation: `docs/sleep_tutorial.md` §
 
 | Date | Change | Content changed? |
 |---|---|---|
-| 2026-12-12 | Pre-registration (Part A) written; benchmark run; outcome (Part B) added | — |
+| 2026-12-12 | Expectations (Part A) written; benchmark run; outcome (Part B) added | — |
 | 2026-12-13 | Layout only: scorecard, tables and headings added. Every pre-registered sentence, threshold and number is kept word for word | **No.** The original text is in git commit `afd6b92` |
+| 2026-12-18 | Audit amendment: the title no longer says "pre-registered", because the expectations were committed with the results. The scorecard now states that 2 and 3 were evaluated on medians by a choice made after the run, and discloses the per-night miss on SC4051 for both. Part A text, thresholds and numbers are unchanged. The benchmark was re-run with the audited code (QC can no longer exclude a night): all 10 per-night results were identical, and QC was `warn` on every night | Verdict wording only |
 
 ## References
 

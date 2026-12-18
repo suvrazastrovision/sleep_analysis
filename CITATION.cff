@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
-title: "sleep_analysis: reproducible, validated EEG and REM/NREM sleep analysis as an agent skill"
+title: "sleep_analysis: reproducible REM/NREM sleep and resting-state EEG analysis, as a CLI and an AI-agent skill"
 type: software
 authors:
   - family-names: "Nath"
@@ -20,13 +20,15 @@ keywords:
   - YASA
   - reproducibility
 abstract: >-
-  An agent skill that turns raw EEG and overnight PSG recordings into reproducible,
-  research-grade analyses: quality control, preprocessing, spectral analysis and
-  connectivity for resting-state EEG; and, for sleep, expert or automatic staging,
-  AASM sleep architecture, stage-specific spectra, and spindle, slow-wave and
-  rapid-eye-movement detection. All numbers are computed by validated scripts with
-  full provenance. Automatic staging was benchmarked against expert scoring on 10
-  Sleep-EDF nights with pre-registered expectations.
+  A command-line pipeline and AI-agent skill that turns overnight PSG and resting-state
+  EEG recordings into reproducible analyses with full provenance. Sleep: expert or
+  automatic (YASA) staging, AASM sleep architecture, stage-specific spectra, and
+  spindle, slow-wave and (experimental) rapid-eye-movement detection. Resting EEG:
+  quality control, ICA artifact removal, band power, alpha peak, aperiodic exponent
+  and connectivity. Every number is computed by tested scripts, never by the agent;
+  the tests use synthetic signals with known ground truth. Automatic staging was
+  benchmarked against expert scoring on 10 Sleep-EDF nights, with expectations set
+  before the run.
 references:
   - type: article
     authors:
@@ -43,8 +45,56 @@ references:
     authors:
       - family-names: "Gramfort"
         given-names: "Alexandre"
+      - family-names: "Luessi"
+        given-names: "Martin"
+      - family-names: "Larson"
+        given-names: "Eric"
+      - family-names: "Engemann"
+        given-names: "Denis A."
+      - family-names: "Strohmeier"
+        given-names: "Daniel"
+      - family-names: "Brodbeck"
+        given-names: "Christian"
+      - family-names: "Goj"
+        given-names: "Roman"
+      - family-names: "Jas"
+        given-names: "Mainak"
+      - family-names: "Brooks"
+        given-names: "Teon"
+      - family-names: "Parkkonen"
+        given-names: "Lauri"
+      - family-names: "Hämäläinen"
+        given-names: "Matti"
     title: "MEG and EEG data analysis with MNE-Python"
     journal: "Frontiers in Neuroscience"
     volume: 7
     year: 2013
     doi: "10.3389/fnins.2013.00267"
+  - type: article
+    authors:
+      - family-names: "Kemp"
+        given-names: "Bob"
+      - family-names: "Zwinderman"
+        given-names: "Aeilko H."
+      - family-names: "Tuk"
+        given-names: "Bert"
+      - family-names: "Kamphuisen"
+        given-names: "Hilbert A. C."
+      - family-names: "Oberyé"
+        given-names: "Josefien J. L."
+    title: "Analysis of a sleep-dependent neuronal feedback loop: the slow-wave microcontinuity of the EEG"
+    journal: "IEEE Transactions on Biomedical Engineering"
+    volume: 47
+    start: 1185
+    end: 1194
+    year: 2000
+    doi: "10.1109/10.867928"
+  - type: database
+    authors:
+      - family-names: "Kemp"
+        given-names: "Bob"
+    title: "Sleep-EDF Database Expanded"
+    publisher:
+      name: "PhysioNet"
+    doi: "10.13026/C2X676"
+    license: "ODC-By-1.0"

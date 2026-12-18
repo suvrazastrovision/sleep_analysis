@@ -10,7 +10,7 @@
 - judge how far automatic staging can be trusted;
 - write Methods, Results and Limitations from the output files.
 
-**Worked example:** Sleep-EDF Expanded, night **SC4001**. Every number in this tutorial is copied from the pipeline's output files; none was typed by hand.
+**Worked example:** Sleep-EDF Expanded, night **SC4001**. Every result for SC4001 is copied from the pipeline's output files. The few derived figures (percentages of the confusion matrix in §9) are computed from `validation/results/` and say so.
 
 </td>
 <td width="38%">
@@ -18,7 +18,7 @@
 | Night SC4001 | |
 |---|---|
 | TST | **326.5 min** |
-| Sleep efficiency | **77.6 %** |
+| Time in bed (trimmed window) | **420.5 min** |
 | REM latency (from onset) | **89.0 min** |
 | NREM SWA | **353.1 µV²** |
 | Auto vs expert κ | **0.72** |
@@ -64,7 +64,7 @@ Run all commands from the repository root.
 
 | | Sleep Cassette (SC) night |
 |---|---|
-| Length | ~20 h ambulatory, healthy adults |
+| Length | ~22 h ambulatory (SC4001: 22.1 h), healthy adults |
 | EEG | Fpz-Cz, Pz-Oz at 100 Hz |
 | EOG / EMG | 1 horizontal EOG; chin EMG stored as a slow envelope |
 | Scoring | Expert Rechtschaffen & Kales (R&K) |
@@ -116,7 +116,7 @@ python scripts/sleep_staging.py ~/mne_data/physionet-sleep-data/SC4001E0-PSG.edf
 | Decision | Options | Recommendation |
 |---|---|---|
 | **Hypnogram source** | `expert` · `auto` · `both` | `both` when expert scoring exists: expert drives results, automatic is reported as agreement |
-| **Analysis window** | lights-off/on · `--trim-wake-min N` · whole recording | Lights-off/on from the lab log. Otherwise TIB, SOL and SE depend on an arbitrary window, and a warning is raised. Sleep-EDF has no lights times, so the example uses `--trim-wake-min 30` |
+| **Analysis window** | lights-off/on · `--trim-wake-min N` · whole recording | Lights-off/on from the lab log. Without them, SOL and SE are measured from the recording start (flagged), and with `--trim-wake-min` they are not estimable (null). Sleep-EDF has no lights times, so the example uses `--trim-wake-min 30` |
 | **Staging EEG** | default preference C4-M1 > C3-M2 > … > Fpz-Cz | A central derivation; YASA was trained mainly on central EEG |
 | **Analysed EEG** | default: all EEG channels | List them with `--eeg`, so auxiliary channels cannot slip in |
 | **Age, sex** | `--age`, `--sex` | Pass them if known; the classifier uses them |
@@ -192,7 +192,7 @@ python scripts/run_sleep.py \
 | Artifact | 45 | 4 | 1 | **0** | 2 |
 
 - **Wake carries most artifacts**, as expected from movement; wake spectra use the 143 clean epochs.
-- **No N3 epoch was rejected.** Each epoch is compared with epochs of the *same stage*, so slow waves are not mistaken for artifact. The resting-state 150 µV rule would have removed much of N3.
+- **No N3 epoch was rejected.** Each epoch is compared with epochs of the *same stage*, so slow waves are not mistaken for artifact. An absolute amplitude rule, such as the resting pipeline's 150 µV peak-to-peak limit, would also hit N3, where slow waves alone reach 75–350 µV.
 - **If QC is `fail`:** report the reason, and no spectral or event results.
 
 ### 7.2 Where the stages came from · `sleep_staging.json`, `agreement.json`
@@ -227,15 +227,15 @@ The **expert hypnogram drives every result**; automatic staging is the cross-che
 |---|---:|---|
 | Time in bed (TIB) | 420.5 min | Analysis window (30 min of wake kept either side of sleep) |
 | Total sleep time (TST) | 326.5 min | N1 + N2 + N3 + REM |
-| Sleep efficiency (SE) | 77.6 % | TST / TIB |
-| Sleep onset latency (SOL) | 30.0 min | Window start → first sleep epoch |
-| WASO | 34.0 min | Wake between the first and last sleep epochs |
+| Sleep efficiency (SE) | not estimable (null) | TST / TIB; needs lights-off and lights-on |
+| Sleep onset latency (SOL) | not estimable (null) | Lights-off → first sleep epoch |
+| WASO | 34.0 min | Wake between the first and last sleep epochs (excludes wake after the final awakening) |
 | Sleep maintenance efficiency | 90.6 % | TST / sleep period time |
 | N1 / N2 / N3 / REM | 8.9 / 38.3 / 33.7 / 19.1 % TST | |
 | REM latency | 89.0 min | **From sleep onset** (119.0 min from window start) |
 | Awakenings | 10 | Runs of wake within the sleep period |
 
-- **SOL and SE are partly products of the window choice.** With `--trim-wake-min 30`, SOL cannot exceed 30 min and SE is diluted. Always state how the window was defined.
+- **SOL and SE are not reported here.** With `--trim-wake-min 30`, SOL would simply equal the 30 min of kept wake and SE would be set by the trim, so both are null and are left out of `group_features.csv`. Report them only from lights-off/on times.
 - **State the REM-latency reference point.** The AASM convention measures from sleep onset (89.0 min). YASA's `sleep_statistics()` measures from the hypnogram start (119.0 min).
 - **N3 comes from R&K scoring** (S3 + S4), so it is not directly comparable with AASM-scored N3.
 - **No normal/abnormal labels.** Compare with age-matched norms (e.g. Ohayon et al., 2004). One night is descriptive, and first-night effects apply.
@@ -308,11 +308,11 @@ Units: µV². **NREM SWA** (N2+N3, 0.5–4.5 Hz): **353.1 µV²** [327.4, 379.4]
    s01,control,results/s01
    s02,patient,results/s02
    ```
-3. **Pre-specify the features.** They form the multiple-comparison family. Names are listed in any `tables/group_features.csv`, e.g. `pct_tst_R`, `latency_from_onset_R`, `SE_pct`, `abs_sigma_N2`, `abs_swa_NREM(N2+N3)`, `spindles_density_per_min`.
+3. **Pre-specify the features.** They form the multiple-comparison family. Names are listed in any `tables/group_features.csv`, e.g. `pct_tst_R`, `latency_from_onset_R`, `SE_pct` (only with lights times), `log10_abs_sigma_N2`, `log10_abs_swa_NREM(N2+N3)`, `spindles_density_per_min`. `--features` is required.
 4. **Run:**
    ```bash
    python scripts/group_statistics.py manifest.csv --out results/group --source sleep \
-          --features pct_tst_R abs_swa_NREM(N2+N3) spindles_density_per_min \
+          --features pct_tst_R 'log10_abs_swa_NREM(N2+N3)' spindles_density_per_min \
           --test welch --correction fdr_bh
    ```
    Use `paired_t` or `wilcoxon` for paired designs, and `mannwhitney` for skewed measures such as SOL or WASO.
@@ -323,7 +323,7 @@ Units: µV². **NREM SWA** (N2+N3, 0.5–4.5 Hz): **353.1 µV²** [327.4, 379.4]
 ## 9. How good is the automatic staging? (benchmark)
 
 > [!NOTE]
-> **Bottom line:** median κ **0.73** (substantial), accuracy **80.9 %** over 10 nights. All four pre-registered expectations were met. The weak spots are **N1** and the **N2/N3 boundary**.
+> **Bottom line:** median κ **0.73** (substantial), accuracy **80.9 %** over 10 nights. All four expectations set before the run were met when evaluated on medians; two of them miss on one night (SC4051). The weak spots are **N1** and the **N2/N3 boundary**.
 
 ### 9.1 Design
 
@@ -337,7 +337,7 @@ python validation/sleep_edf_benchmark.py --n-subjects 10 --out <folder outside t
 | **Reference** | Expert R&K hypnograms (S3 + S4 → N3; `?` and movement time → unscored) |
 | **Classifier** | YASA 0.8.1, Fpz-Cz + horizontal EOG; no EMG, no age or sex |
 | **Window** | 30 min of wake either side of sleep; only epochs scored by both are compared |
-| **Pre-registration** | [`validation/sleep_expectations.md`](../validation/sleep_expectations.md), written before any run |
+| **Expectations** | [`validation/sleep_expectations.md`](../validation/sleep_expectations.md), written before any run (committed together with the results, so not independently time-stamped) |
 | **Tuning** | None on these nights |
 | **Raw outputs** | [`benchmark_per_night.csv`](../validation/results/benchmark_per_night.csv), [`benchmark_summary.json`](../validation/results/benchmark_summary.json) |
 
@@ -383,16 +383,16 @@ All 10 runs exited with code 0; 9,913 epochs were compared. Pooled: accuracy 80.
 | **N3** | 9 | 0 | 230 | **1244** | 0 | 1483 | 83.9 % |
 | **REM** | 62 | 39 | 132 | 1 | **1360** | 1594 | 85.3 % |
 
-### 9.3 Pre-registered expectations
+### 9.3 Expectations set before the run
 
 | # | Expectation (written before running) | Observed | Verdict |
 |---|---|---|---|
 | 1 | Median κ ≥ 0.60 | 0.729 | ✅ Met |
-| 2 | N1 has the lowest per-stage F1 | N1 0.432; next lowest W 0.814 | ✅ Met |
+| 2 | N1 has the lowest per-stage F1 | Medians: N1 0.432; next lowest W 0.814 | ✅ Met on medians (SC4051: N3 0.398 < N1 0.477) |
 | 3 | N2 and W F1 ≥ 0.75 | Medians N2 0.839, W 0.814 | ✅ Met on medians (SC4051: N2 0.744) |
 | 4 | No night crashes | 10/10 exit code 0 | ✅ Met |
 
-Not covered by any expectation, but reported: SC4051 had κ 0.577 (< 0.60), and N3 F1 ranged from 0.398 to 0.917.
+Expectations 2 and 3 do not say whether they apply per night or to the median; the median reading was chosen after the run. Per night, each is met on 9 of 10 nights. Not covered by any expectation, but reported: SC4051 had κ 0.577 (< 0.60), and N3 F1 ranged from 0.398 to 0.917.
 
 ### 9.4 How to read it
 
@@ -414,9 +414,9 @@ Not covered by any expectation, but reported: SC4051 had κ 0.577 (< 0.60), and 
 <details>
 <summary><b>Example: the validation paragraph for a paper</b></summary>
 
-> **Validation of automatic staging.** Before analysis, we evaluated the automatic sleep stager (YASA 0.8.1; Vallat & Walker, 2021) against expert scoring on an independent public dataset: the first night of 10 healthy adults (aged 25–34 years) from the Sleep Cassette subset of Sleep-EDF Expanded (Kemp et al., 2000), using the configuration of this study (Fpz-Cz EEG, horizontal EOG, no EMG, no tuning on these data). Expert R&K hypnograms were mapped to AASM stages (S3 + S4 → N3), and agreement was computed on the 9,913 epochs scored by both methods. Expectations were pre-registered before the evaluation.
+> **Validation of automatic staging.** Before analysis, we evaluated the automatic sleep stager (YASA 0.8.1; Vallat & Walker, 2021) against expert scoring on an independent public dataset: the first night of 10 healthy adults (aged 25–34 years) from the Sleep Cassette subset of Sleep-EDF Expanded (Kemp et al., 2000), using the configuration of this study (Fpz-Cz EEG, horizontal EOG, no EMG, no tuning on these data). Expert R&K hypnograms were mapped to AASM stages (S3 + S4 → N3), and agreement was computed on the 9,913 epochs scored by both methods. Expectations were written before the evaluation (internal analysis plan, not externally registered).
 >
-> Median epoch-by-epoch accuracy was 80.9 % (IQR 77.6–84.2 %; range 68.5–87.8 %), and median Cohen's κ was 0.73 (IQR 0.69–0.78; range 0.58–0.83). Median per-stage F1 scores were: wake 0.81, N1 0.43, N2 0.84, N3 0.84, REM 0.84. N1 was the least reliable stage: 37 % of expert N1 epochs were classified as wake. N3 disagreements occurred mostly at the N2/N3 boundary. All pre-registered expectations were met (median κ ≥ 0.60; lowest F1 for N1; median F1 ≥ 0.75 for N2 and wake; no failed runs). We therefore report N1 only descriptively, and we base slow-wave measures on NREM (N2 + N3) rather than on N3 alone.
+> Median epoch-by-epoch accuracy was 80.9 % (IQR 77.6–84.2 %; range 68.5–87.8 %), and median Cohen's κ was 0.73 (IQR 0.69–0.78; range 0.58–0.83). Median per-stage F1 scores were: wake 0.81, N1 0.43, N2 0.84, N3 0.84, REM 0.84. N1 was the least reliable stage: 37 % of expert N1 epochs were classified as wake. N3 disagreements occurred mostly at the N2/N3 boundary. All expectations were met when evaluated on medians (median κ ≥ 0.60; lowest median F1 for N1; median F1 ≥ 0.75 for N2 and wake; no failed runs); on one night (SC4051) N3 F1 was below N1 F1 and N2 F1 was 0.744. We therefore report N1 only descriptively, and we base slow-wave measures on NREM (N2 + N3) rather than on N3 alone.
 
 Adapt the last sentence to the decisions you actually made, and cite the repository version or commit so that readers can re-run exactly this evaluation.
 
@@ -435,9 +435,9 @@ Copy the structure and replace the numbers with yours. *[Italics]* mark what onl
 >
 > **Analysis window.** Lights-off and lights-on times were not available, so the window comprised the sleep period plus 30 min of wake before the first and after the last sleep epoch (TIB = 420.5 min).
 >
-> **Signal processing.** Analyses used eeg-analysis-skill 0.1.0 with MNE-Python 1.13.2 (Gramfort et al., 2013) and YASA 0.8.1 (Vallat & Walker, 2021). EEG was band-pass filtered at 0.3–35 Hz (zero-phase, Hamming-windowed FIR), without re-referencing or ICA. A 30-s epoch was excluded as artifact when the robust z-score of its log standard deviation, relative to epochs of the same stage, exceeded 4 on either channel, or when it was flat (SD < 0.5 µV). Power spectral density was estimated per epoch with Welch's method (4-s Hamming windows, 50 % overlap) and averaged within each stage over artifact-free epochs. Band power was obtained by trapezoidal integration, and relative power as a fraction of 0.5–30 Hz power, with 95 % CIs from bootstrapping epochs (2000 resamples). Spindles were detected in N2+N3 (12–15 Hz, 0.5–2 s; Lacourse et al., 2019), and slow waves in N3 (0.3–1.5 Hz, 75–350 µV peak-to-peak; Massimini et al., 2004; Carrier et al., 2011). Event density was expressed per minute of artifact-free epochs of the searched stages.
+> **Signal processing.** Analyses used sleep_analysis 0.1.0 with MNE-Python 1.13.2 (Gramfort et al., 2013) and YASA 0.8.1 (Vallat & Walker, 2021). EEG was band-pass filtered at 0.3–35 Hz (zero-phase, Hamming-windowed FIR), without re-referencing or ICA. A 30-s epoch was excluded as artifact when the absolute robust z-score of its log standard deviation, relative to epochs of the same stage (median and MAD, MAD floored at 0.1), exceeded 4 on either channel, or when it was flat (SD < 0.5 µV). Power spectral density was estimated per epoch with Welch's method (4-s Hamming windows, 50 % overlap) and averaged within each stage over artifact-free epochs. Band power was obtained by trapezoidal integration, and relative power as a fraction of 0.5–30 Hz power, with 95 % CIs from bootstrapping epochs (2000 resamples; epochs treated as independent, so the CIs describe within-night precision and are likely too narrow). Spindles were detected in N2+N3 (12–15 Hz, 0.5–2 s; Lacourse et al., 2019), and slow waves in N3 (0.3–1.5 Hz, 75–350 µV peak-to-peak; Massimini et al., 2004; Carrier et al., 2011). Event density was expressed per minute of artifact-free epochs of the searched stages.
 >
-> **Sleep architecture.** TST was the sum of N1, N2, N3 and REM epochs. SOL was measured from the window start to the first sleep epoch; SE was TST/TIB; WASO was wake between the first and last sleep epochs; REM latency was measured from sleep onset (Berry et al., 2020).
+> **Sleep architecture.** TST was the sum of N1, N2, N3 and REM epochs. SOL and SE were not estimated, because without lights times they would be set by the window definition; WASO was wake between the first and last sleep epochs (excluding wake after the final awakening); REM latency was measured from sleep onset (Berry et al., 2020).
 >
 > **Automatic staging (comparison only).** The pretrained YASA classifier was applied to Fpz-Cz and the horizontal EOG. The chin EMG is stored as a slow envelope in this dataset and was not used. Agreement with expert scoring was assessed with accuracy, Cohen's κ and per-stage F1 over epochs scored in both hypnograms within the window.
 >
@@ -450,7 +450,7 @@ Copy the structure and replace the numbers with yours. *[Italics]* mark what onl
 
 > **Data quality.** 52 of 841 epochs (6.2 %) were excluded as artifact (wake 45, N1 4, N2 1, N3 0, REM 2).
 >
-> **Sleep architecture (Table 1, Figure 1).** TST was 326.5 min (SE 77.6 %; SOL 30.0 min; WASO 34.0 min; 10 awakenings). N1, N2, N3 and REM made up 8.9 %, 38.3 %, 33.7 % and 19.1 % of TST. The first REM epoch occurred 89.0 min after sleep onset.
+> **Sleep architecture (Table 1, Figure 1).** TST was 326.5 min (WASO 34.0 min; 10 awakenings; SOL and SE not estimable without lights times). N1, N2, N3 and REM made up 8.9 %, 38.3 %, 33.7 % and 19.1 % of TST. The first REM epoch occurred 89.0 min after sleep onset.
 >
 > **Stage-specific spectra (Table 2, Figure 2).** NREM (N2+N3) slow-wave activity (0.5–4.5 Hz) was 353.1 µV² (95 % CI 327.4–379.4; 469 epochs). Delta power (1–4 Hz) was 365.6 µV² [344.5, 389.2] in N3, 100.4 µV² [95.2, 105.9] in N2 and 26.0 µV² [24.5, 27.5] in REM. The N2 spectrum showed a sigma-band peak near 13 Hz (relative sigma power 2.0 %, 95 % CI 1.9–2.1 %).
 >
@@ -465,7 +465,7 @@ Write results **descriptively**: words such as "elevated" or "reduced" need a re
 <details>
 <summary><b>Limitations</b> (built from the warnings)</summary>
 
-> Lights-off/on times were unavailable, so time in bed, sleep onset latency and sleep efficiency depend on the analysis-window definition. Sleep was scored with Rechtschaffen & Kales rules and converted to AASM N3, which may not be directly comparable with AASM-scored data. Spectral and event measures come from bipolar frontal-central and parietal-occipital derivations and are not directly comparable with mastoid-referenced central derivations. Automatic staging was evaluated on a frontal derivation without chin EMG, outside the conditions the classifier was mainly trained on. A single night is subject to night-to-night variability.
+> Lights-off/on times were unavailable, so sleep onset latency and sleep efficiency could not be estimated, and time in bed reflects the analysis-window definition. Sleep was scored with Rechtschaffen & Kales rules and converted to AASM N3, which may not be directly comparable with AASM-scored data. Spectral and event measures come from bipolar frontal-central and parietal-occipital derivations and are not directly comparable with mastoid-referenced central derivations. Automatic staging was evaluated on a frontal derivation without chin EMG, outside the conditions the classifier was mainly trained on. A single night is subject to night-to-night variability.
 
 </details>
 
@@ -499,7 +499,7 @@ Write results **descriptively**: words such as "elevated" or "reduced" need a re
 | ❌ Mistake | Why it is wrong | ✅ Instead |
 |---|---|---|
 | Running sleep data through `run_pipeline.py` | Its 1 Hz high-pass and 150 µV rejection remove slow waves | `run_sleep.py` |
-| Quoting YASA's `Lat_REM` as REM latency | It is measured from lights-off, not sleep onset | `latency_from_onset_min.R` |
+| Quoting YASA's `Lat_REM` as REM latency | It is measured from the start of the hypnogram it is given, not from sleep onset | `latency_from_onset_min.R` |
 | Treating confidence as accuracy | Median confidence 0.94 vs 78.5 % agreement here | Report agreement or the benchmark |
 | Comparing spindle densities across montages or detectors | Density depends on derivation and thresholds | Compare like with like |
 | Calling one night "abnormal" or "reduced" | No norm and no test | Descriptive wording; age-matched norms or a control group |

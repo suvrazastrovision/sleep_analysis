@@ -99,3 +99,59 @@ def test_source_file_unchanged_and_hashed(tmp_path, edf_file):
     assert prov["inputs"][0]["sha256"] == before
     rec = json.loads((tmp_path / "out" / "recording.json").read_text())
     assert "meas_date" not in rec  # acquisition date withheld from outputs
+
+
+def test_output_folder_containing_the_data_is_rejected(tmp_path, edf_file):
+    """Re-analysing out/derivatives/x.fif into out/ (with overwrite) used to
+    replace the file being read."""
+    src = tmp_path / "out" / "derivatives" / "cleaned_eeg.fif"
+    src.parent.mkdir(parents=True)
+    src.write_bytes(b"x")
+    with pytest.raises(SkillError, match="contains the source data"):
+        prepare_output_dir(tmp_path / "out", [src], overwrite=True)
+
+
+def test_derivatives_carry_no_identity_or_date(tmp_path, clean_raw):
+    """FIF derivatives must not keep the acquisition date or the subject block
+    (EDF patient fields are often names or hospital IDs)."""
+    import datetime as dt
+    import json
+
+    import mne
+
+    from run_pipeline import run
+
+    raw = clean_raw.copy()
+    raw.set_meas_date(dt.datetime(2021, 3, 4, 22, 15, tzinfo=dt.timezone.utc))
+    with raw.info._unlock():
+        raw.info["subject_info"] = {"his_id": "PATIENT_X_123", "first_name": "Jane", "last_name": "Roe"}
+    d = tmp_path / "data"
+    d.mkdir()
+    p = d / "sub-01_raw.fif"
+    raw.save(p, verbose="ERROR")
+    cfg = PipelineConfig(output_dir=str(tmp_path / "out"), load={"input_path": str(p)},
+                         preprocess={"ica": {"enabled": False}})
+    run(cfg)
+    deriv = tmp_path / "out" / "derivatives"
+    for inst in (mne.io.read_raw_fif(deriv / "cleaned_eeg.fif", verbose="ERROR"),
+                 mne.read_epochs(deriv / "clean-epo.fif", verbose="ERROR")):
+        assert inst.info["meas_date"] is None
+        assert not inst.info.get("subject_info")
+    for f in tmp_path.joinpath("out").rglob("*.json"):
+        text = f.read_text()
+        assert "PATIENT_X_123" not in text and "Roe" not in text and "2021-03-04" not in text, f.name
+    assert json.loads((tmp_path / "out" / "recording.json").read_text())["meas_date_present"] is True
+
+
+def test_changed_input_is_an_error(tmp_path, edf_file):
+    from _common import InputChangedError, Provenance
+
+    p = tmp_path / "in.edf"
+    p.write_bytes(edf_file.read_bytes())
+    prov = Provenance()
+    prov.add_input(p)
+    p.write_bytes(p.read_bytes() + b"\0")
+    (tmp_path / "out").mkdir()
+    with pytest.raises(InputChangedError):
+        prov.write_verified(tmp_path / "out")
+    assert (tmp_path / "out" / "provenance.json").is_file()  # the evidence is still written

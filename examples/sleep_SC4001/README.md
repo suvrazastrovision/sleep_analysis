@@ -24,7 +24,7 @@ From `findings.json`, `sleep_architecture.json` and `agreement.json`:
 |---|---|
 | Hypnogram source | Expert scoring (R&K mapped to AASM); automatic staging as a cross-check |
 | QC status | warn (line noise not assessable at 100 Hz; 6.2 % of epochs flagged as artifact) |
-| Total sleep time | 326.5 min (sleep efficiency 77.6 %) |
+| Total sleep time | 326.5 min (sleep onset latency and efficiency not estimable: no lights-off/on times, window trimmed) |
 | REM latency from sleep onset | 89.0 min |
 | Automatic vs expert staging | 78.5 % agreement, κ 0.72, over 841 epochs |
 
@@ -44,7 +44,7 @@ python scripts/run_sleep.py \
 | Exit code | 0 |
 | Parameters | [`config_used.json`](config_used.json): every parameter actually used |
 | Provenance | [`provenance.json`](provenance.json): software versions, input-file hashes and warnings |
-| Edits after the run | **One:** absolute paths on the machine that ran the analysis were replaced with the neutral paths shown above (`~/mne_data/...`, `results/SC4001`). Numbers, hashes, figures and tables are unchanged |
+| Edits after the run | **One:** absolute paths on the machine that ran the analysis were replaced with the neutral paths shown above (`~/mne_data/...`, `results/SC4001`). Numbers, hashes, figures and tables are unchanged. Regenerated on 2026-12-18 after the audit fixes; only SOL/SE (now null), field names and QC metadata changed |
 
 ## Folder contents
 
@@ -56,7 +56,7 @@ python scripts/run_sleep.py \
 | `sleep_staging.json`, `agreement.json` | Hypnogram source; automatic vs expert agreement |
 | `sleep_architecture.json` | TIB, TST, SE, SOL, WASO, latencies, transitions |
 | `stage_spectra.json`, `tables/stage_band_power.csv` | Band power per stage, with 95 % CIs |
-| `sleep_events.json`, `tables/spindles.csv`, `tables/slow_waves.csv` | Detected events |
+| `sleep_events.json`, `tables/spindles.csv`, `tables/slow_waves.csv` | Detected spindles and slow waves. There is no `rems.csv`: rapid-eye-movement detection needs two EOG channels (LOC and ROC), and Sleep-EDF has one horizontal EOG, so it was skipped (recorded in `sleep_events.json`) |
 | `tables/hypnogram.csv`, `tables/hypnodensity.csv` | Per-epoch stages and probabilities |
 | `tables/group_features.csv` | Long-format features for group statistics |
 | `figures/` | Hypnogram, spectrogram, stage PSD, event waveforms, confusion and transition matrices (PNG at 300 dpi, and vector PDF) |

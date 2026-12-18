@@ -48,9 +48,17 @@ def findings(qc, stg, arch, spec, ev, agr) -> list[str]:
         if arch["TST_min"] == 0:
             out.append("No sleep was scored in the analysis window.")
         else:
-            out.append(f"Total sleep time was {arch['TST_min']:.1f} min of {arch['TIB_min']:.1f} min in bed "
-                       f"(sleep efficiency {arch['SE_pct']:.1f}%); sleep onset latency {arch['SOL_min']:.1f} min; "
-                       f"wake after sleep onset {arch['WASO_min']:.1f} min.")
+            ref = arch["window"].get("start_reference", "lights-off")
+            if arch.get("SE_pct") is None:
+                out.append(f"Total sleep time was {arch['TST_min']:.1f} min; wake after sleep onset "
+                           f"{arch['WASO_min']:.1f} min. Lights-off and lights-on were unknown and the analysis "
+                           "window was trimmed around sleep, so sleep onset latency and sleep efficiency are "
+                           "not estimable.")
+            else:
+                note = "" if ref == "lights-off" else f" (measured from the {ref})"
+                out.append(f"Total sleep time was {arch['TST_min']:.1f} min of {arch['TIB_min']:.1f} min in bed "
+                           f"(sleep efficiency {arch['SE_pct']:.1f}%); sleep onset latency {arch['SOL_min']:.1f} min"
+                           f"{note}; wake after sleep onset {arch['WASO_min']:.1f} min.")
             p = arch["stage_pct_tst"]
             out.append("Stage distribution (% of TST): " + ", ".join(f"{STAGE_NAME[s]} {_m(p[s])}%"
                                                                     for s in ("N1", "N2", "N3", "R")) + ".")
@@ -118,16 +126,24 @@ def methods_text(rec, qc, stg, arch, spec, ev, prov) -> str:
                          f"{', EOG ' + a['eog_channel'] if a['eog_channel'] else ''}"
                          f"{', EMG ' + a['emg_channel'] if a['emg_channel'] else ''}, in 30-s epochs.")
     if arch:
+        ref = arch["window"].get("start_reference", "lights-off")
+        if ref.startswith("trimmed"):
+            sol_se = ("sleep onset latency and sleep efficiency were not estimated, because without lights-off and "
+                      "lights-on times they would be set by the window definition; ")
+        else:
+            sol_se = (f"sleep onset latency was measured from {'lights-off' if ref == 'lights-off' else 'the ' + ref} "
+                      "to the first epoch of any sleep stage; sleep efficiency was TST divided by time in bed; ")
         parts.append(f"Analysis window: {arch['window']['how']}. Total sleep time (TST) was the sum of "
-                     "N1, N2, N3 and REM epochs; sleep onset latency was measured from the start of the window to "
-                     "the first epoch of any sleep stage; sleep efficiency was TST divided by time in bed; wake "
-                     "after sleep onset was wake between the first and last sleep epochs; REM latency was measured "
+                     f"N1, N2, N3 and REM epochs; {sol_se}wake after sleep onset was wake between the first and "
+                     "last sleep epochs (wake after the final awakening is not included); REM latency was measured "
                      "from sleep onset.")
     if qc:
         r = qc["artifact_rule"]
-        parts.append(f"A 30-s epoch was excluded as artifact when the robust z-score of its log standard deviation, "
-                     f"computed relative to epochs of the same stage, exceeded {r['z']:g} on any analysed channel, "
-                     f"or when it was flat (SD < {r['flat_std_uv']:g} µV).")
+        parts.append(f"A 30-s epoch was excluded as artifact when the absolute robust z-score of its log standard "
+                     f"deviation, computed relative to epochs of the same stage (median and MAD, MAD floored at "
+                     f"{r.get('min_log_sd_mad', 0.1):g}; stages with fewer than "
+                     f"{r.get('min_epochs_for_stage_reference', 5)} epochs were not z-scored), exceeded {r['z']:g} "
+                     f"on any analysed channel, or when it was flat (SD < {r['flat_std_uv']:g} µV).")
     if spec:
         m = spec["method"]
         parts.append(f"EEG was band-pass filtered at {m['filter_hz'][0]:g}–{m['filter_hz'][1]:g} Hz (zero-phase "
@@ -135,7 +151,9 @@ def methods_text(rec, qc, stg, arch, spec, ev, prov) -> str:
                      f"epoch with Welch's method ({m['window_s']:g}-s Hamming windows, {m['overlap'] * 100:.0f}% overlap) "
                      "and averaged within each stage over artifact-free epochs; band power was obtained by trapezoidal "
                      f"integration, relative power as a fraction of {m['relative_to_hz'][0]:g}–{m['relative_to_hz'][1]:g} Hz "
-                     f"power, and 95% confidence intervals by bootstrapping epochs ({m['bootstrap']['n']} resamples).")
+                     f"power, and 95% confidence intervals by bootstrapping epochs ({m['bootstrap']['n']} resamples; epochs "
+                     "were treated as independent, so the intervals describe within-night precision and are "
+                     "likely too narrow).")
     if ev:
         if ev.get("spindles"):
             p = ev["spindles"]["params"]
@@ -207,14 +225,17 @@ def render_sleep(out: Path, title: str | None = None) -> Path:
         rows = [["Analysis window", arch["window"]["how"]], ["Time in bed (TIB)", f"{_m(arch['TIB_min'])} min"],
                 ["Total sleep time (TST)", f"{_m(arch['TST_min'])} min"],
                 ["Sleep period time (SPT)", f"{_m(arch.get('SPT_min'))} min"],
-                ["Sleep efficiency (TST/TIB)", f"{_m(arch['SE_pct'])} %"],
+                ["Window start (reference for SOL)", arch["window"].get("start_reference", "–")],
+                ["Sleep efficiency (TST/TIB)", f"{_m(arch['SE_pct'])} %" if arch.get("SE_pct") is not None
+                 else "not estimable (window trimmed)"],
                 ["Sleep maintenance efficiency (TST/SPT)", f"{_m(arch.get('SME_pct'))} %"],
-                ["Sleep onset latency", f"{_m(arch.get('SOL_min'))} min"],
+                ["Sleep onset latency", f"{_m(arch.get('SOL_min'))} min" if arch.get("SOL_min") is not None
+                 else "not estimable"],
                 ["Wake after sleep onset", f"{_m(arch.get('WASO_min'))} min"],
                 ["Awakenings (wake runs within SPT)", _fmt(arch.get("n_awakenings"))],
                 ["Stage shifts", arch["n_stage_shifts"]], ["Unscored", f"{_m(arch['unscored_min'])} min"]]
         arch_html = _table(["Measure", "Value"], rows)
-        lat_on, lat_lo = arch.get("latency_from_onset_min") or {}, arch.get("latency_from_lights_off_min") or {}
+        lat_on, lat_lo = arch.get("latency_from_onset_min") or {}, arch.get("latency_from_window_start_min") or {}
         arch_html += _table(["Stage", "Minutes", "% of TST", "Latency from sleep onset (min)",
                              "Latency from window start (min)"],
                             [[STAGE_NAME[s], _m(arch["stage_min"][s]),

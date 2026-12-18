@@ -31,7 +31,7 @@ def test_architecture_exact_values():
     assert a["stage_pct_tst"] == pytest.approx({"N1": 100 / 13, "N2": 700 / 13, "N3": 300 / 13, "R": 200 / 13})
     # REM: epoch 22 -> 9 min after sleep onset (epoch 4), 11 min after lights-off
     assert a["latency_from_onset_min"] == {"N1": 0.0, "N2": 1.0, "N3": 6.0, "R": 9.0}
-    assert a["latency_from_lights_off_min"]["R"] == 11.0
+    assert a["latency_from_window_start_min"]["R"] == 11.0
     assert a["n_awakenings"] == 1
     assert a["n_stage_shifts"] == 7
     c = np.array(a["transitions"]["counts"])
@@ -48,7 +48,7 @@ def test_architecture_agrees_with_yasa_where_definitions_coincide():
     assert a["SE_pct"] == pytest.approx(float(y["SE"]), abs=1e-3)
     assert a["SME_pct"] == pytest.approx(float(y["SME"]), abs=1e-3)
     # YASA's Lat_REM is from lights-off, not from sleep onset
-    assert a["latency_from_lights_off_min"]["R"] == pytest.approx(float(y["Lat_REM"]))
+    assert a["latency_from_window_start_min"]["R"] == pytest.approx(float(y["Lat_REM"]))
     assert a["latency_from_onset_min"]["R"] != pytest.approx(float(y["Lat_REM"]))
 
 
@@ -66,7 +66,11 @@ def test_lights_window_and_trimming():
     a = _arch(HYP, lights_off_s=60.0, lights_on_s=960.0)  # epochs 2..31
     assert a["TIB_min"] == 15.0 and a["SOL_min"] == 1.0 and a["TST_min"] == 13.0
     a = _arch(["W"] * 100 + HYP + ["W"] * 100, trim_wake_min=1.0)  # keep 2 wake epochs either side
-    assert a["SOL_min"] == 1.0 and a["TST_min"] == 13.0
+    # with a trimmed window SOL and SE would only echo the trim, so they are null
+    assert a["TIB_min"] == 16.0 and a["TST_min"] == 13.0  # SPT 14 min + 2 x 1 min of wake
+    assert a["SOL_min"] is None and a["SE_pct"] is None
+    assert a["latency_from_window_start_min"]["R"] is None and a["latency_from_onset_min"]["R"] == 9.0
+    assert a["window"]["start_reference"].startswith("trimmed")
     a = _arch(HYP, lights_off_s=45.0)  # partial epoch excluded: starts at epoch 2
     assert a["window"]["first_epoch"] == 2
 
@@ -316,3 +320,129 @@ def test_sleep_config_rejects_settings_that_destroy_the_signal():
     with pytest.raises(ValueError):
         SleepPipelineConfig.model_validate({**base, "unknown_key": 1})
     assert SleepPipelineConfig.model_validate(base).spectral.l_freq == 0.3
+
+
+# ------------------------------------------------- regressions from the audit
+def test_short_n3_is_not_flagged_against_the_whole_night():
+    """A stage with < 10 epochs used to be compared with the whole night, so every
+    epoch of a short N3 (large slow waves) was flagged as artifact."""
+    import mne
+
+    from sleep_qc import epoch_artifacts
+    from synthetic_sleep import make_sleep
+
+    labels = np.array(["W"] * 20 + ["N2"] * 120 + ["N3"] * 8 + ["R"] * 40, dtype=object)
+    cfg = SleepPipelineConfig.model_validate({"output_dir": "x", "load": {"input_path": "y.edf"}})
+    x, gt = make_sleep(labels, seed=3)
+    filt = mne.filter.filter_data(x, gt["sfreq"], 0.3, 35.0, verbose="ERROR") * 1e6
+    res = epoch_artifacts(filt, gt["sfreq"], labels, cfg.qc)
+    assert not res["artifact"][labels == "N3"].any()
+    assert res["reference_per_stage"] == {"W": "W", "N2": "N2", "N3": "N3", "R": "R"}
+    few = labels.copy()
+    few[140:144] = "N1"  # 4 epochs: too few for a reference of their own
+    res = epoch_artifacts(filt, gt["sfreq"], few, cfg.qc)
+    assert res["reference_per_stage"]["N1"].startswith("none")
+    assert not res["artifact"][140:144].any()
+
+
+def test_scoring_outside_the_recording_is_clipped_and_overlaps_refused():
+    from _common import Provenance
+    from sleep_staging import hypnogram_from_annotations
+
+    prov = Provenance()
+    # 2 epochs of wake scored BEFORE the recording starts, then N2 from t = 0
+    labels, info = hypnogram_from_annotations([-60.0, 0.0], [60.0, 120.0], ["Sleep stage W", "Sleep stage 2"],
+                                              6, prov)
+    assert list(labels) == ["N2", "N2", "N2", "N2", "UNS", "UNS"]  # nothing wrapped to the end
+    assert info["scored_epochs_before_recording"] == 2
+    assert any("before the start" in w for w in prov.warnings)
+    labels, info = hypnogram_from_annotations([0.0], [240.0], ["Sleep stage W"], 4)
+    assert info["scored_epochs_after_recording"] == 4
+    with pytest.raises(SkillError, match="overlaps"):
+        hypnogram_from_annotations([0.0, 30.0], [90.0, 30.0], ["Sleep stage W", "Sleep stage 2"], 4)
+
+
+def test_csv_hypnogram_with_excel_bom_and_short_length(tmp_path):
+    from _common import Provenance
+    from sleep_staging import hypnogram_from_csv
+
+    p = tmp_path / "h.csv"
+    p.write_bytes("\ufeffstage\nW\nN2\n".encode("utf-8"))
+    prov = Provenance()
+    labels, _ = hypnogram_from_csv(p, n_epochs=4, prov=prov)
+    assert list(labels) == ["W", "N2", "UNS", "UNS"]
+    assert any("unscored" in w for w in prov.warnings)
+
+
+def test_awakenings_are_not_split_by_unscored_epochs():
+    a = _arch(["W", "N2", "N2", "W", "UNS", "W", "N2", "N2", "W"])
+    assert a["n_awakenings"] == 1
+
+
+def test_lights_on_after_the_recording_is_reported():
+    from _common import Provenance
+    from sleep_architecture import sleep_architecture
+
+    prov = Provenance()
+    a = sleep_architecture(np.array(HYP, dtype=object), TIBConfig(lights_off_s=0.0, lights_on_s=10_000.0), prov)
+    assert a["TIB_min"] == 17.0
+    assert any("after the end" in w for w in prov.warnings)
+
+
+def test_partial_demographics_and_impossible_bands_are_refused():
+    base = {"output_dir": "x", "load": {"input_path": "y.edf"}}
+    with pytest.raises(ValueError, match="age and sex"):
+        SleepPipelineConfig.model_validate({**base, "staging": {"age": 30}})
+    with pytest.raises(ValueError, match="swa_band"):
+        SleepPipelineConfig.model_validate({**base, "spectral": {"swa_band": [0.1, 4.5]}})
+
+
+def test_rapid_eye_movements_detected_on_planted_saccades():
+    """Two EOG channels with anti-phase 0.5-s deflections (120 uV), 3 per REM epoch."""
+    from _common import REMConfig, SlowWaveConfig, SpindleConfig
+    from sleep_events import detect_events
+
+    sf = 100.0
+    labels = np.array(["W"] * 4 + ["N2"] * 10 + ["R"] * 20 + ["W"] * 2, dtype=object)
+    n = int(30 * sf) * len(labels)
+    rng = np.random.default_rng(1)
+    loc, roc = 5 * rng.standard_normal(n), 5 * rng.standard_normal(n)
+    m = int(0.5 * sf)
+    bump = np.sin(np.pi * np.arange(m) / m)
+    centres = []
+    for k in np.flatnonzero(labels == "R"):
+        for t0 in (5.0, 15.0, 25.0):
+            i = int((k * 30 + t0) * sf)
+            loc[i:i + m] += 120 * bump
+            roc[i:i + m] -= 120 * bump
+            centres.append(k * 30 + t0 + 0.25)
+    # one planted deflection in N2 must NOT be counted (REM detection is restricted to R)
+    i = int((6 * 30 + 10) * sf)
+    loc[i:i + m] += 120 * bump
+    roc[i:i + m] -= 120 * bump
+    ev = detect_events(rng.standard_normal((1, n)), ["C4-M1"], sf, labels, np.ones(len(labels), bool),
+                       SpindleConfig(enabled=False), SlowWaveConfig(enabled=False), REMConfig(),
+                       {"LOC": loc, "ROC": roc})
+    r = ev["rems"]
+    assert r["searched_min"] == 10.0
+    peaks = r["_events"].Peak.to_numpy()
+    centres = np.array(centres)
+    assert np.mean([np.min(np.abs(peaks - c)) < 0.3 for c in centres]) >= 0.9  # recall
+    assert np.mean([np.min(np.abs(centres - p)) < 0.3 for p in peaks]) >= 0.9  # precision
+    assert r["density_per_min"] == pytest.approx(6.0, rel=0.1)
+
+
+def test_confidence_is_high_on_pure_noise():
+    """Backs the documented warning 'confidence is not accuracy': on 6 h of
+    white noise (no sleep at all) the classifier is still confident."""
+    import mne
+
+    from _common import Provenance, StagingConfig
+    from sleep_staging import auto_stage
+
+    rng = np.random.default_rng(0)
+    sf, n = 100.0, int(6 * 3600 * 100)
+    raw = mne.io.RawArray(20e-6 * rng.standard_normal((2, n)),
+                          mne.create_info(["C4-M1", "EOG"], sf, ["eeg", "eog"]), verbose="ERROR")
+    _, _, info = auto_stage(raw, StagingConfig(), Provenance())
+    assert info["median_confidence"] > 0.7  # 0.80 with this seed

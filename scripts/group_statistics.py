@@ -28,13 +28,14 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import traceback
 import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Annotated, Literal
 
 import numpy as np
-from pydantic import Field, model_validator
+from pydantic import Field, ValidationError, model_validator
 from scipy import stats
 
 from _common import (
@@ -60,8 +61,10 @@ class StatsConfig(_Strict):
     correction: Literal["fdr_bh", "holm", "bonferroni", "none"] = "fdr_bh"
     alpha: float = Field(default=0.05, gt=0, lt=0.5)
     min_n_per_group: int = Field(default=3, ge=2)
-    # sleep only: the pre-specified features that form the correction family
-    # (None = every feature in group_features.csv)
+    # sleep only, required: the pre-specified features that form the correction
+    # family. Testing every column of group_features.csv (which holds the same
+    # power as abs_, log10_abs_ and rel_) would inflate the family and invite
+    # fishing, so there is no "all features" default.
     features: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_().+]{1,80}$")]] | None = None
 
     @model_validator(mode="after")
@@ -70,6 +73,9 @@ class StatsConfig(_Strict):
             raise ValueError("for source=sleep, level must be 'global' or 'channel'")
         if self.source == "resting" and self.features is not None:
             raise ValueError("features applies to source=sleep only")
+        if self.source == "sleep" and not self.features:
+            raise ValueError("for source=sleep, list the pre-specified features (--features ...); "
+                             "names are in any tables/group_features.csv")
         return self
 
 
@@ -84,8 +90,15 @@ def read_manifest(path: Path, source: str = "resting") -> list[dict]:
     cols = set(rows[0])
     if not {"subject", "result_dir"} <= cols or not ({"group"} & cols or {"condition"} & cols):
         raise SkillError("manifest needs columns subject, result_dir and group (or condition)")
+    design = "paired" if "condition" in cols else "independent"
+    seen: dict = {}
     for r in rows:
         r["_factor"] = r.get("group") or r.get("condition")
+        r["_design"] = design
+        key = (r["subject"], r["_factor"])
+        if key in seen:
+            raise SkillError(f"subject {r['subject']!r} appears twice in {r['_factor']!r}")
+        seen[key] = True
         d = Path(r["result_dir"]).expanduser()
         if not d.is_absolute():
             d = (path.parent / d)
@@ -94,6 +107,11 @@ def read_manifest(path: Path, source: str = "resting") -> list[dict]:
             runner = "run_sleep.py" if source == "sleep" else "run_pipeline.py"
             raise SkillError(f"{d} has no tables/{TABLE[source]} (run {runner} first)")
         r["_dir"] = d
+    if design == "independent":
+        multi = sorted(s for s in {s for s, _ in seen} if sum(1 for t, _ in seen if t == s) > 1)
+        if multi:
+            raise SkillError(f"subjects in more than one group: {multi}; groups must be independent "
+                             "(use a 'condition' column and a paired test for repeated measures)")
     return rows
 
 
@@ -102,18 +120,29 @@ def collect_sleep(rows: list[dict], level: str, features: list[str] | None) -> d
     features are averaged over channels for level='global'."""
     out: dict = defaultdict(lambda: defaultdict(dict))
     seen = set()
+    channel_sets: dict = {}
     for r in rows:
         with open(r["_dir"] / "tables" / "group_features.csv", newline="") as fh:
             fs = list(csv.DictReader(fh))
         agg: dict = defaultdict(list)
+        chans: dict = defaultdict(list)
         for f in fs:
             seen.add(f["feature"])
             if features is not None and f["feature"] not in features:
                 continue
             unit = "all" if level == "global" else f["level"]
             agg[(f["feature"], unit)].append(float(f["value"]))
+            chans[(f["feature"], unit)].append(f["level"])
         for key, vals in agg.items():
             out[key][r["_factor"]][r["subject"]] = float(np.mean(vals))
+            ch = tuple(sorted(chans[key]))
+            if level == "global" and ch != ("global",):
+                prev = channel_sets.setdefault(key[0], ch)
+                if prev != ch:
+                    raise SkillError(
+                        f"feature {key[0]!r} was measured on different channels in different recordings "
+                        f"({list(prev)} vs {list(ch)}); a global average would mix derivations. Re-run with "
+                        "the same --eeg channels for everyone, or use --level channel")
     if features is not None:
         unknown = sorted(set(features) - seen)
         if unknown:
@@ -182,6 +211,11 @@ def run_stats(rows: list[dict], cfg: StatsConfig, prov: Provenance | None = None
         raise SkillError(f"exactly two groups/conditions are supported, found {levels}")
     A, B = levels
     paired = cfg.test in ("paired_t", "wilcoxon")
+    design = rows[0].get("_design")
+    if design == "paired" and not paired:
+        raise SkillError("the manifest has a 'condition' column (repeated measures); use --test paired_t or wilcoxon")
+    if design == "independent" and paired:
+        raise SkillError("the manifest has a 'group' column (independent groups); use --test welch or mannwhitney")
     results = []
     for (band, unit), by in sorted(data.items()):
         a_d, b_d = by.get(A, {}), by.get(B, {})
@@ -207,8 +241,11 @@ def run_stats(rows: list[dict], cfg: StatsConfig, prov: Provenance | None = None
         else:
             res = stats.wilcoxon(a, b)
             st, p = res.statistic, res.pvalue
-            n = len(a)
-            es = float(1 - 2 * st / (n * (n + 1) / 2)) * np.sign(np.median(a - b))
+            # matched-pairs rank-biserial r = (W+ - W-) / (W+ + W-), zero differences
+            # dropped (as in the default Wilcoxon 'wilcox' zero method); Kerby (2014)
+            dif = (a - b)[(a - b) != 0]
+            rk = stats.rankdata(np.abs(dif))
+            es = float((rk[dif > 0].sum() - rk[dif < 0].sum()) / rk.sum()) if rk.size else 0.0
             ci, es_name = None, "matched_pairs_rank_biserial_r"
         results.append({
             key: band, "unit": unit, "n_" + A: len(a), "n_" + B: len(b),
@@ -287,9 +324,12 @@ def main(argv=None):
         plot_effects(res, out, ReportConfig())
         write_json(out, "group_statistics.json", res)
         prov.write(out)
-    except (SkillError, ValueError) as exc:
+    except (SkillError, ValidationError) as exc:  # bad input or parameters
         print(json.dumps({"error": str(exc)}))
         return 2
+    except Exception as exc:  # unexpected, including a changed input: report, never hide
+        print(json.dumps({"error": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}))
+        return 1
     sig = [r for r in res["results"] if r["significant"]]
     print(json.dumps({"n_tests": len(res["results"]), "significant": sig}, indent=2))
     return 0

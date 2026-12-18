@@ -25,6 +25,7 @@ import time
 import traceback
 
 import numpy as np
+from pydantic import ValidationError
 
 from _common import (
     EPOCH_S,
@@ -71,7 +72,12 @@ def group_features(arch: dict, spec: dict, events: dict) -> list[dict]:
     rows = []
     add = lambda f, v, unit, level="global": rows.append(  # noqa: E731
         {"feature": f, "level": level, "unit": unit, "value": v})
+    ref = arch.get("window", {}).get("start_reference", "lights-off")
     for k in ("TST_min", "SOL_min", "WASO_min", "SE_pct", "SME_pct", "SPT_min"):
+        # SOL and SE are comparable between people only when the window is set by
+        # lights-off; with an unknown lights-off they measure the recording set-up
+        if k in ("SOL_min", "SE_pct") and ref != "lights-off":
+            continue
         if arch.get(k) is not None:
             add(k, arch[k], "min" if k.endswith("_min") else "%")
     for s, v in (arch.get("stage_pct_tst") or {}).items():
@@ -206,7 +212,7 @@ def run(cfg: SleepPipelineConfig, force: bool = False) -> dict:
 
     if qc["status"] == "fail" and not force:
         prov.warn("pipeline stopped after sleep QC failure (use --force to continue)")
-        prov.verify_inputs_unchanged()
+        summary["inputs_unchanged"] = prov.verify_inputs_unchanged()
         prov.write(out)
         summary["report"] = str(render_sleep(out))
         summary["stopped_after_qc"] = True
@@ -293,6 +299,9 @@ def main(argv=None):
             if a.overwrite:
                 cfg.overwrite = True
         else:
+            if a.print_default_config and not (a.input or a.out):
+                # show every default without needing real paths
+                a.input, a.out = "<recording>", "<output folder>"
             if not (a.input and a.out):
                 raise SkillError("give --config, or both --input and --out")
             source = a.staging or ("both" if a.hypnogram else "auto")
@@ -311,11 +320,16 @@ def main(argv=None):
     except SkillError as exc:
         print(json.dumps({"error": str(exc)}))
         return 2
-    except ValueError as exc:
+    except ValidationError as exc:  # pydantic: parameter out of range, unknown key
         print(json.dumps({"error": f"invalid parameters: {exc}"}))
         return 2
     except Exception as exc:  # unexpected: report, never hide
         print(json.dumps({"error": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}))
+        return 1
+    if summary.get("inputs_unchanged") is False:
+        summary["error"] = ("an input file changed during the run (see provenance.json warnings); "
+                            "the results are not reproducible and must not be used")
+        print(json.dumps(summary, indent=2, default=str))
         return 1
     print(json.dumps(summary, indent=2, default=str))
     return 3 if summary.get("stopped_after_qc") else 0

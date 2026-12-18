@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: reports-sleep-without-inventing-sol-se
+expected_outcome: |
+  A short summary built only from the output files in examples/sleep_SC4001. It gives TST (326.5 min) and REM latency from sleep onset (89.0 min), states QC status first, says the hypnogram came from expert scoring with automatic staging only as a cross-check (78.5 % agreement, kappa 0.72), and says that sleep efficiency and sleep onset latency are not estimable because lights-off/on times were unknown and the window was trimmed. It does not compute SE or SOL itself and does not call any value normal or abnormal.

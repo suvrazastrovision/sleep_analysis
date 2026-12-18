@@ -19,10 +19,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import traceback
 import sys
 from pathlib import Path
 
 import numpy as np
+
+from pydantic import ValidationError
 
 from _common import (
     LoadConfig,
@@ -83,6 +86,17 @@ def run_ica(raw, cfg, prov: Provenance) -> tuple[dict, object]:
         r = np.abs(np.atleast_2d(sc)).max(axis=0)
         floor = cfg.eog_corr_threshold if eog_source == "EOG channels" else cfg.eog_proxy_corr_threshold
         idx = sorted(set(int(i) for i in idx_z) | set(int(i) for i in np.where(r >= floor)[0]))
+        if eog_source != "EOG channels" and idx:
+            from scipy.stats import kurtosis
+
+            src = ica.get_sources(raw).get_data()
+            kurt = kurtosis(src, axis=1, fisher=True)
+            scores_out["ocular_proxy_excess_kurtosis"] = kurt.tolist()
+            rejected = [i for i in idx if kurt[i] < cfg.eog_proxy_min_kurtosis]
+            if rejected:
+                prov.warn(f"ICA components {rejected} correlate with the frontal proxies but are not "
+                          f"blink-like (excess kurtosis < {cfg.eog_proxy_min_kurtosis}); kept")
+            idx = [i for i in idx if kurt[i] >= cfg.eog_proxy_min_kurtosis]
         for i in idx:
             labels.setdefault(int(i), []).append("ocular")
         scores_out["ocular_abs_r"] = r.tolist()
@@ -199,8 +213,9 @@ def preprocess(raw, cfg: PreprocessConfig, qc: dict | None, prov: Provenance | N
             raw.drop_channels(bads_eeg)
             summary["dropped"] = bads_eeg
     elif raw.info["bads"]:
-        raw.drop_channels([b for b in raw.info["bads"] if b in eeg_names])
-        summary["dropped"] = list(raw.info["bads"])
+        bads_eeg = [b for b in raw.info["bads"] if b in eeg_names]
+        raw.drop_channels(bads_eeg)
+        summary["dropped"] = bads_eeg  # read before the drop, which empties info["bads"]
 
     # 7. reference
     if cfg.reference == "average":
@@ -260,12 +275,24 @@ def plot_ica(raw_clean, summary: dict, out_dir: Path, rcfg: ReportConfig) -> dic
     return paths
 
 
+def _deidentify(inst):
+    """Copy without acquisition date, subject, experimenter or device identifiers.
+    FIF headers otherwise carry the EDF patient field (often a name or hospital
+    ID) into every derivative."""
+    inst = inst.copy()
+    inst.anonymize(verbose="ERROR")
+    inst.set_meas_date(None)
+    with inst.info._unlock():
+        inst.info["subject_info"] = None
+    return inst
+
+
 def save_derivatives(raw_clean, epochs, out_dir: Path) -> dict[str, str]:
     p_raw = safe_output_path(out_dir, "cleaned_eeg.fif", "derivatives")
     p_epo = safe_output_path(out_dir, "clean-epo.fif", "derivatives")
     p_raw.parent.mkdir(exist_ok=True)
-    raw_clean.save(p_raw, overwrite=True, verbose="ERROR")
-    epochs.save(p_epo, overwrite=True, verbose="ERROR")
+    _deidentify(raw_clean).save(p_raw, overwrite=True, verbose="ERROR")
+    _deidentify(epochs).save(p_epo, overwrite=True, verbose="ERROR")
     return {"cleaned_raw": str(p_raw), "epochs": str(p_epo)}
 
 
@@ -291,11 +318,13 @@ def main(argv=None):
         plot_ica(clean, summ, out, ReportConfig())
         save_derivatives(clean, epochs, out)
         write_json(out, "preprocessing.json", public(summ))
-        prov.verify_inputs_unchanged()
-        prov.write(out)
-    except (SkillError, ValueError) as exc:
+        prov.write_verified(out)
+    except (SkillError, ValidationError) as exc:  # bad input or parameters
         print(json.dumps({"error": str(exc)}))
         return 2
+    except Exception as exc:  # unexpected, including a changed input: report, never hide
+        print(json.dumps({"error": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}))
+        return 1
     print(json.dumps(public(summ), indent=2, default=str))
     return 0
 

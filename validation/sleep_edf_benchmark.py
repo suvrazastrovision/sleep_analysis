@@ -64,8 +64,13 @@ def main(argv=None):
                "staging": {**CONFIG["staging"], "hypnogram_path": str(hyp)}}
         cpath = out / f"{night}_config.json"
         cpath.write_text(json.dumps(cfg, indent=2))
-        code = run_sleep(["--config", str(cpath)])
+        # --force: staging agreement must not depend on EEG QC ("nights are not
+        # selected by quality"); the QC status is recorded instead
+        code = run_sleep(["--config", str(cpath), "--force"])
         row = {"night": night, "exit_code": code}
+        qc = out / night / "sleep_qc.json"
+        if qc.is_file():
+            row["qc_status"] = json.loads(qc.read_text())["status"]
         ag = out / night / "agreement.json"
         if code == 0 and ag.is_file():
             g = json.loads(ag.read_text())
@@ -74,7 +79,7 @@ def main(argv=None):
                        **{f"f1_{s}": g["f1_per_stage"][s] for s in SLEEP_STAGES})
         rows.append(row)
 
-    fields = ["night", "exit_code", "n_epochs", "accuracy", "kappa", *[f"f1_{s}" for s in SLEEP_STAGES]]
+    fields = ["night", "exit_code", "qc_status", "n_epochs", "accuracy", "kappa", *[f"f1_{s}" for s in SLEEP_STAGES]]
     with open(out / "benchmark_per_night.csv", "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=fields)
         w.writeheader()
@@ -110,6 +115,14 @@ def main(argv=None):
         "n2_and_w_f1_ge_0.75": None if meds["N2"] is None or meds["W"] is None
         else (meds["N2"] >= 0.75 and meds["W"] >= 0.75),
         "no_crash": all(r["exit_code"] != 1 for r in rows),
+    }
+    # expectations 2 and 3 do not say "median"; report the per-night reading too
+    f1_ok = [r for r in ok if all(r.get(f"f1_{s}") is not None for s in SLEEP_STAGES)]
+    summary["expectations_per_night"] = {
+        "n_nights": len(f1_ok),
+        "n1_lowest_f1": sum(min(SLEEP_STAGES, key=lambda s: r[f"f1_{s}"]) == "N1" for r in f1_ok),
+        "n2_and_w_f1_ge_0.75": sum(r["f1_N2"] >= 0.75 and r["f1_W"] >= 0.75 for r in f1_ok),
+        "kappa_ge_0.60": sum(r["kappa"] >= 0.60 for r in ok),
     }
     (out / "benchmark_summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))

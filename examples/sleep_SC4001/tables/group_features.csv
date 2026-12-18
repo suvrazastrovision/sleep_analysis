@@ -1,8 +1,6 @@
 feature,level,unit,value
 TST_min,global,min,326.5
-SOL_min,global,min,30.0
 WASO_min,global,min,34.0
-SE_pct,global,%,77.64565992865636
 SME_pct,global,%,90.56865464632455
 SPT_min,global,min,360.5
 pct_tst_N1,global,%,8.88208269525268

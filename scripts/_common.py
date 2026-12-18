@@ -26,7 +26,7 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-SKILL_NAME = "eeg-analysis-skill"
+SKILL_NAME = "sleep_analysis"
 SKILL_VERSION = "0.1.0"
 
 # --------------------------------------------------------------------------
@@ -44,6 +44,11 @@ _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 
 class SkillError(RuntimeError):
     """An error the agent should report to the user verbatim."""
+
+
+class InputChangedError(RuntimeError):
+    """A source file changed while it was being analysed: the results are not
+    reproducible from the hashed input and must not be used (exit code 1)."""
 
 
 # --------------------------------------------------------------------------
@@ -123,6 +128,10 @@ class ICAConfig(_Strict):
     eog_threshold: float = Field(default=3.0, ge=1.0, le=10.0)  # adaptive z
     eog_corr_threshold: float = Field(default=0.6, ge=0.2, le=0.99)  # |r| with EOG
     eog_proxy_corr_threshold: float = Field(default=0.7, ge=0.2, le=0.99)  # |r| with Fp1/Fp2
+    # With proxies only, a component correlated with Fp1/Fp2 may just be frontal
+    # brain activity (the proxy is part of the mixture). It must also look like
+    # blinks: spiky, i.e. excess kurtosis of its time course above this value.
+    eog_proxy_min_kurtosis: float = Field(default=3.0, ge=0.0, le=50.0)
     muscle_threshold: float = Field(default=0.9, ge=0.1, le=5.0)
     frontal_proxy_channels: list[str] = ["Fp1", "Fp2", "AF7", "AF8", "Fpz"]
     max_excluded_fraction: float = Field(default=0.3, gt=0.0, le=0.8)
@@ -175,6 +184,15 @@ class SpectralConfig(_Strict):
     def _check(self) -> "SpectralConfig":
         if self.fmax <= self.fmin:
             raise ValueError("fmax must exceed fmin")
+        for name in ("relative_to", "alpha_search", "aperiodic_fit_range", "aperiodic_exclude"):
+            lo, hi = getattr(self, name)
+            if not (self.fmin <= lo < hi <= self.fmax):
+                raise ValueError(f"{name} ({lo}-{hi} Hz) must satisfy fmin <= low < high <= fmax "
+                                 f"({self.fmin}-{self.fmax} Hz)")
+        for b in self.bands:
+            if b.fmin < self.relative_to[0] or b.fmax > self.relative_to[1]:
+                raise ValueError(f"band {b.name} ({b.fmin}-{b.fmax} Hz) lies outside relative_to "
+                                 f"{self.relative_to}; relative powers would not be fractions of one total")
         names = [b.name for b in self.bands]
         if len(set(names)) != len(names):
             raise ValueError("band names must be unique")
@@ -206,6 +224,15 @@ class PipelineConfig(_Strict):
     connectivity: ConnectivityConfig = ConnectivityConfig()
     report: ReportConfig = ReportConfig()
     overwrite: bool = False
+
+    @model_validator(mode="after")
+    def _bands_inside_passband(self) -> "PipelineConfig":
+        lo, hi = self.preprocess.l_freq, self.preprocess.h_freq
+        for b in self.spectral.bands:
+            if (hi is not None and b.fmax > hi) or (lo is not None and b.fmin < lo):
+                raise ValueError(f"band {b.name} ({b.fmin}-{b.fmax} Hz) lies outside the preprocessing "
+                                 f"pass-band ({lo}-{hi} Hz); it would be measured in the filter's stop-band")
+        return self
 
 
 # --------------------------------------------------------------------------
@@ -245,6 +272,14 @@ class StagingConfig(_Strict):
     age: float | None = Field(default=None, ge=0, le=120)
     sex: Literal["m", "f"] | None = None
     low_confidence: float = Field(default=0.5, ge=0.2, le=1.0)
+
+    @model_validator(mode="after")
+    def _demographics(self) -> "StagingConfig":
+        # YASA switches to its classifier with demographics only when both are
+        # given; one alone fails deep inside scikit-learn with an obscure error
+        if (self.age is None) != (self.sex is None):
+            raise ValueError("give both age and sex, or neither")
+        return self
 
 
 class TIBConfig(_Strict):
@@ -295,6 +330,10 @@ class SleepSpectralConfig(_Strict):
         for b in self.bands:
             if b.fmin < self.l_freq or b.fmax > self.h_freq:
                 raise ValueError(f"band {b.name} lies outside the {self.l_freq}-{self.h_freq} Hz pass-band")
+        for name, (lo, hi) in (("relative_to", self.relative_to), ("swa_band", self.swa_band)):
+            if not (self.l_freq <= lo < hi <= self.h_freq):
+                raise ValueError(f"{name} ({lo}-{hi} Hz) must lie inside the "
+                                 f"{self.l_freq}-{self.h_freq} Hz pass-band with low < high")
         return self
 
 
@@ -432,8 +471,11 @@ def prepare_output_dir(out: str | Path, protected: list[Path], overwrite: bool =
                 f"output_dir {o} is inside the source-data folder {src_dir}; "
                 "choose a separate folder so original data stay untouched"
             )
-        if o in src.parents and src.is_dir():
-            raise SkillError(f"output_dir {o} contains the BIDS dataset {src}")
+        if o in src_dir.parents:
+            # e.g. re-analysing out/derivatives/cleaned_eeg.fif into out/ with
+            # overwrite would replace the very file being read
+            raise SkillError(f"output_dir {o} contains the source data {src}; "
+                             "choose a folder outside it")
     if o.exists() and any(o.iterdir()) and not overwrite:
         raise SkillError(f"output_dir {o} is not empty; set overwrite=true or pick a new folder")
     o.mkdir(parents=True, exist_ok=True)
@@ -509,8 +551,8 @@ class Provenance:
     def add_input(self, path: Path) -> None:
         st = path.stat()
         self.inputs.append(
-            {"path": str(path), "bytes": st.st_size, "sha256": sha256_file(path),
-             "mtime": _dt.datetime.fromtimestamp(st.st_mtime, _dt.timezone.utc).isoformat()}
+            # no file times: an mtime is often the acquisition date (privacy)
+            {"path": str(path), "bytes": st.st_size, "sha256": sha256_file(path)}
         )
 
     def step(self, name: str, params: dict[str, Any] | None = None, **outcome: Any) -> None:
@@ -527,6 +569,15 @@ class Provenance:
                 self.warn(f"INPUT CHANGED DURING RUN: {rec['path']}")
         self.step("verify_inputs_unchanged", inputs_unchanged=ok)
         return ok
+
+    def write_verified(self, out_dir: Path) -> None:
+        """Check the input hashes, write provenance.json (so the evidence is kept)
+        and raise InputChangedError if any input changed during the run."""
+        ok = self.verify_inputs_unchanged()
+        self.write(out_dir)
+        if not ok:
+            raise InputChangedError("an input file changed during the run (see provenance.json warnings); "
+                                    "the results are not reproducible and must not be used")
 
     def to_dict(self) -> dict[str, Any]:
         return {

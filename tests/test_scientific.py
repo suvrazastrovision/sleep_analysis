@@ -217,3 +217,87 @@ def test_wpli_insensitive_to_zero_lag_mixing(clean_raw):
     alpha = [b.name for b in res["_bands"]].index("alpha")
     assert np.nanmean(res["_mats"]["wpli2_debiased"][:, :, alpha]) < 0.05
     assert np.nanmean(res["_mats"]["coh"][:, :, alpha]) > 0.3  # coherence is inflated
+
+
+# ------------------------------------------------- regressions from the audit
+def test_spectral_ranges_are_validated():
+    from _common import PipelineConfig, SpectralConfig
+
+    with pytest.raises(ValueError, match="relative_to"):
+        SpectralConfig(relative_to=(45.0, 1.0))  # gave relative alpha = -0.40 before
+    with pytest.raises(ValueError, match="outside relative_to"):
+        SpectralConfig(relative_to=(1.0, 30.0))  # gamma 30-45 Hz would not be a fraction of the total
+    with pytest.raises(ValueError, match="alpha_search"):
+        SpectralConfig(alpha_search=(14.0, 7.0))
+    with pytest.raises(ValueError, match="stop-band"):
+        PipelineConfig.model_validate({"output_dir": "x", "load": {"input_path": "a.edf"},
+                                       "preprocess": {"h_freq": 30.0}})
+
+
+def test_relative_power_has_one_definition(clean_raw):
+    """Global relative power = channel mean of per-channel relative power, and
+    its bootstrap CI brackets that same quantity."""
+    import mne
+
+    from spectral_analysis import spectral_analysis
+    from _common import SpectralConfig
+
+    ep = mne.make_fixed_length_epochs(clean_raw.copy().pick("eeg"), duration=2.0, preload=True, verbose="ERROR")
+    res = spectral_analysis(ep, SpectralConfig())
+    for band, g in res["global_band_power"].items():
+        per_ch = [r["relative"] for r in res["_rows"] if r["band"] == band] if "_rows" in res else None
+        if per_ch:
+            assert g["relative"] == pytest.approx(np.mean(per_ch), rel=1e-9)
+        lo, hi = g["relative_ci95"]
+        assert lo <= g["relative"] <= hi
+    assert res["method"]["segments_per_epoch"] == 1 and res["method"]["overlap"] is None
+
+
+def test_wilcoxon_effect_size_is_rank_biserial():
+    from group_statistics import StatsConfig, run_stats
+
+    rows = [{"subject": f"s{i}", "_factor": c, "_design": "paired"} for i in range(8) for c in ("a", "b")]
+    # every subject higher in 'a' -> matched-pairs rank-biserial r = +1
+    data = {("x", "all"): {"a": {f"s{i}": 10.0 + i for i in range(8)}, "b": {f"s{i}": float(i) for i in range(8)}}}
+    import group_statistics as gs
+
+    orig = gs.collect
+    gs.collect = lambda rows, measure, level: data
+    try:
+        res = run_stats(rows, StatsConfig(test="wilcoxon", level="global"))
+    finally:
+        gs.collect = orig
+    assert res["results"][0]["effect_size"] == pytest.approx(1.0)
+
+
+def test_group_design_must_match_the_test(tmp_path):
+    import csv
+
+    from group_statistics import main
+
+    d = tmp_path / "r"
+    (d / "tables").mkdir(parents=True)
+    (d / "tables" / "band_power.csv").write_text("channel,region,band,absolute_uv2,log10_absolute,relative\n")
+    m = tmp_path / "m.csv"
+    with open(m, "w", newline="") as fh:
+        csv.writer(fh).writerows([["subject", "condition", "result_dir"], ["s1", "pre", str(d)], ["s1", "post", str(d)]])
+    assert main([str(m), "--out", str(tmp_path / "o1"), "--test", "welch"]) == 2  # repeated measures, independent test
+    with open(m, "w", newline="") as fh:
+        csv.writer(fh).writerows([["subject", "group", "result_dir"], ["s1", "A", str(d)], ["s1", "B", str(d)]])
+    assert main([str(m), "--out", str(tmp_path / "o2")]) == 2  # the same subject in both groups
+
+
+@pytest.mark.parametrize("seed", [13])
+def test_frontal_proxy_ica_needs_blinks(seed):
+    """Without an EOG channel, Fp1/Fp2 serve as proxies. A component correlated
+    with them but not blink-like (seed 13 of blink-free data) used to be removed
+    as 'ocular'; real blinks must still be found."""
+    from _common import Provenance
+    from preprocess import preprocess
+    from synthetic_eeg import make_raw
+
+    qc = {"bad_channels": {}, "line_freq_detected": None}
+    _, _, s = preprocess(make_raw(seed=seed, blinks=False), PreprocessConfig(), qc, Provenance())
+    assert not any("ocular" in v for v in s["ica"]["labels"].values())
+    _, _, s = preprocess(make_raw(seed=3, blinks=True), PreprocessConfig(), qc, Provenance())
+    assert any("ocular" in v for v in s["ica"]["labels"].values())

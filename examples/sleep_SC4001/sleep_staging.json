@@ -4,6 +4,8 @@
     "n_stage_annotations": 154,
     "rk_s3_s4_epochs_mapped_to_n3": 220,
     "ignored_annotation_labels": [],
+    "scored_epochs_before_recording": 0,
+    "scored_epochs_after_recording": 0,
     "start_offset_s": 0.0,
     "source_file": "SC4001EC-Hypnogram.edf",
     "n_epochs": 2650

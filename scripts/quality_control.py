@@ -22,10 +22,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import traceback
 import sys
 from pathlib import Path
 
 import numpy as np
+
+from pydantic import ValidationError
 
 from _common import (
     LoadConfig,
@@ -275,11 +278,13 @@ def main(argv=None):
         qc = assess_quality(raw, QCConfig(), prov)
         plot_qc(qc, out, ReportConfig())
         write_json(out, "qc.json", public(qc))
-        prov.verify_inputs_unchanged()
-        prov.write(out)
-    except (SkillError, ValueError) as exc:
+        prov.write_verified(out)
+    except (SkillError, ValidationError) as exc:  # bad input or parameters
         print(json.dumps({"error": str(exc)}))
         return 2
+    except Exception as exc:  # unexpected, including a changed input: report, never hide
+        print(json.dumps({"error": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}))
+        return 1
     print(json.dumps({k: qc[k] for k in ("status", "issues", "bad_channels", "line_freq_detected")}, indent=2))
     return 0
 

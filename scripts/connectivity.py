@@ -17,10 +17,13 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import traceback
 import sys
 from pathlib import Path
 
 import numpy as np
+
+from pydantic import ValidationError
 
 from _common import (
     DEFAULT_BANDS,
@@ -65,6 +68,14 @@ def connectivity_analysis(epochs, cfg: ConnectivityConfig, bands=None, prov: Pro
     if len(epochs) < 10:
         raise SkillError(f"connectivity needs >= 10 clean epochs (have {len(epochs)})")
     sf = epochs.info["sfreq"]
+    # multitaper spectra need >= 5 cycles per epoch (MNE-Connectivity warns, but
+    # quietly); record it so the report cannot present those values as reliable
+    f_reliable = 5.0 / (epochs.times[-1] - epochs.times[0] + 1.0 / sf)
+    low = [b.name for b in bands if b.fmin < f_reliable]
+    if low:
+        prov.warn(f"connectivity below {f_reliable:.2f} Hz is unreliable with "
+                  f"{epochs.times[-1] - epochs.times[0] + 1.0 / sf:g}-s epochs (< 5 cycles): bands {low}; "
+                  "use longer epochs for low-frequency connectivity")
     bands = [b for b in bands if b.fmax < sf / 2]
     data = epochs.get_data()
     names = epochs.ch_names
@@ -169,11 +180,13 @@ def main(argv=None):
         write_tables(res, out)
         plot_connectivity(res, out, ReportConfig())
         write_json(out, "connectivity.json", public(res))
-        prov.verify_inputs_unchanged()
-        prov.write(out)
-    except (SkillError, ValueError) as exc:
+        prov.write_verified(out)
+    except (SkillError, ValidationError) as exc:  # bad input or parameters
         print(json.dumps({"error": str(exc)}))
         return 2
+    except Exception as exc:  # unexpected, including a changed input: report, never hide
+        print(json.dumps({"error": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}))
+        return 1
     print(json.dumps({m: {b: v["mean"] for b, v in d.items()} for m, d in res["summary"].items()}, indent=2))
     return 0
 

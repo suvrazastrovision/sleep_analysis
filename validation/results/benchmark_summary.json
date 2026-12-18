@@ -152,5 +152,11 @@
     "n1_lowest_f1": true,
     "n2_and_w_f1_ge_0.75": true,
     "no_crash": true
+  },
+  "expectations_per_night": {
+    "n_nights": 10,
+    "n1_lowest_f1": 9,
+    "n2_and_w_f1_ge_0.75": 9,
+    "kappa_ge_0.60": 9
   }
 }

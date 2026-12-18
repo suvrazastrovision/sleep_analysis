@@ -29,9 +29,18 @@
     }
   },
   "artifact_rule": {
-    "method": "robust z of log epoch SD within stage",
+    "method": "two-sided robust z of log epoch SD within stage",
     "z": 4.0,
-    "flat_std_uv": 0.5
+    "flat_std_uv": 0.5,
+    "min_log_sd_mad": 0.1,
+    "min_epochs_for_stage_reference": 5,
+    "reference_per_stage": {
+      "W": "W",
+      "N1": "N1",
+      "N2": "N2",
+      "N3": "N3",
+      "R": "R"
+    }
   },
   "channel_qc": {
     "duration_h": 22.083333333333332,

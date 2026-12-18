@@ -65,7 +65,10 @@ def findings(rec, qc, prep, spec, con) -> list[str]:
         out.append(f"Data quality {s}: {n_bad} of {qc['n_eeg_channels']} EEG channels were flagged"
                    + (f" ({', '.join(qc['bad_channels'])})" if n_bad else "") + ".")
         if qc.get("line_freq_detected"):
-            out.append(f"Line noise was detected at {qc['line_freq_detected']:.0f} Hz and removed with a notch filter.")
+            notch = (prep or {}).get("notch_hz")
+            removed = (f" and removed with a notch filter at {notch:.0f} Hz and harmonics" if notch
+                       else "; no notch filter was applied" if prep else "")
+            out.append(f"Line noise was detected at {qc['line_freq_detected']:.0f} Hz{removed}.")
     if prep:
         ep = prep["epochs"]
         out.append(f"{ep['kept']} of {ep['total']} {ep['length_s']:g}-s epochs were retained after artifact rejection "
@@ -145,11 +148,17 @@ def methods_text(rec, qc, prep, spec, con, prov) -> str:
                      f"peak-to-peak amplitude above {ep['reject_ptp_uv']} µV were rejected ({ep['kept']} of {ep['total']} retained).")
     if spec:
         m = spec["method"]
-        parts.append(f"Power spectral density was estimated with Welch's method ({m['window_s']:g}-s Hamming windows, "
-                     f"{m['overlap'] * 100:.0f}% overlap, {m['freq_resolution_hz']:g} Hz resolution) and averaged across epochs. "
+        if m.get("segments_per_epoch", 2) > 1 and m.get("overlap") is not None:
+            est = (f"with Welch's method ({m['window_s']:g}-s Hamming windows, {m['overlap'] * 100:.0f}% overlap, "
+                   f"{m['freq_resolution_hz']:g} Hz resolution) in each epoch and averaged across epochs")
+        else:
+            est = (f"as the Hamming-windowed periodogram of each {m['window_s']:g}-s epoch "
+                   f"({m['freq_resolution_hz']:g} Hz resolution), averaged across epochs (Welch's method with "
+                   "non-overlapping epochs as segments)")
+        parts.append(f"Power spectral density was estimated {est}. "
                      "Absolute band power was obtained by trapezoidal integration of the PSD over "
                      + ", ".join(f"{b['name']} ({b['fmin']:g}–{b['fmax']:g} Hz)" for b in spec["bands"])
-                     + f"; relative power was expressed as a fraction of {m['relative_to_hz'][0]:g}–{m['relative_to_hz'][1]:g} Hz power. "
+                     + f"; relative power was expressed per channel as a fraction of {m['relative_to_hz'][0]:g}–{m['relative_to_hz'][1]:g} Hz power and averaged across channels. "
                      f"95% confidence intervals were obtained by bootstrapping epochs ({m['bootstrap']['n']} resamples).")
     if con:
         parts.append(f"Functional connectivity ({', '.join(con['method']['metrics'])}) was computed with multitaper "
@@ -211,7 +220,7 @@ def render(out: Path, title: str | None = None) -> Path:
                 ["ICA", (f"{ica['method']}, {ica['n_components']} comps, removed {ica['excluded']}"
                          if ica.get("applied") else f"not applied ({ica.get('reason')})")],
                 ["Epochs", f"{prep['epochs']['kept']}/{prep['epochs']['total']} kept "
-                           f"(±{prep['epochs']['reject_ptp_uv']} µV p-p limit)"]]
+                           f"(peak-to-peak limit {prep['epochs']['reject_ptp_uv']} µV)"]]
         prep_html = _table(["Step", "Setting / outcome"], rows)
         if ica.get("applied") and ica["excluded"]:
             prep_html += _table(["Component", "Label"], [[f"IC{int(k):03d}", ", ".join(v)] for k, v in ica["labels"].items()

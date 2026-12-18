@@ -68,7 +68,7 @@
 |---|---|
 | Automatic staging | "Stages were scored automatically (YASA); this is not a substitute for manual scoring." Give the median confidence and the low-confidence fraction, and add that confidence is not accuracy |
 | Staging EEG not central (e.g. Fpz-Cz) | Accuracy on this derivation is not established by the classifier's training data |
-| Lights-off/on unknown | TIB, SOL and SE depend on the chosen window; say which window was used |
+| Lights-off/on unknown | Whole recording: SOL and SE are measured from the recording start, so say so. Trimmed window: SOL and SE are null (not estimable); never estimate them yourself |
 | Stage "not estimable" | Fewer than 10 clean epochs; give no number for that stage |
 | N1 results | N1 is the least reliable stage, for human scorers as well as algorithms; treat N1 % and N1 spectra with caution |
 | Single night | First-night effect (Agnew et al., 1966): a first laboratory night may differ from habitual sleep |

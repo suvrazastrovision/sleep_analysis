@@ -73,7 +73,9 @@ def hypnogram_from_annotations(onsets, durations, descriptions, n_epochs: int,
     """Expand stage annotations onto the 30-s epoch grid of the recording."""
     prov = prov or Provenance()
     labels = np.full(n_epochs, UNS, dtype=object)
+    covered = np.zeros(n_epochs, dtype=bool)
     n_rk_deep, n_used, ignored = 0, 0, set()
+    n_before, n_after = 0, 0
     for on, dur, desc in zip(onsets, durations, descriptions):
         if not _is_stage_annotation(desc):
             ignored.add(desc)
@@ -89,20 +91,35 @@ def hypnogram_from_annotations(onsets, durations, descriptions, n_epochs: int,
         if re.sub(r"\s+", " ", desc.strip().upper()) in _RK_DEEP:
             n_rk_deep += n
         k0 = int(round(k0))
-        for k in range(k0, min(k0 + n, n_epochs)):
-            labels[k] = lab
+        lo, hi = max(k0, 0), min(k0 + n, n_epochs)
+        if lab != UNS:  # unscored padding (e.g. Sleep-EDF's trailing '?') is not lost scoring
+            n_before += max(0, min(k0 + n, 0) - k0)          # staged epochs before the recording starts
+            n_after += max(0, (k0 + n) - max(k0, n_epochs))  # staged epochs after the recording ends
+        if hi > lo:
+            if covered[lo:hi].any():
+                raise SkillError(f"stage annotation {desc!r} at {on:.1f} s overlaps another stage "
+                                 "annotation; each 30-s epoch must have exactly one stage")
+            labels[lo:hi] = lab
+            covered[lo:hi] = True
         n_used += 1
     if n_used == 0:
         raise SkillError("no sleep-stage annotations found (expected labels such as 'Sleep stage W')")
     info = {"n_stage_annotations": n_used, "rk_s3_s4_epochs_mapped_to_n3": n_rk_deep,
-            "ignored_annotation_labels": sorted(ignored)}
+            "ignored_annotation_labels": sorted(ignored),
+            "scored_epochs_before_recording": n_before, "scored_epochs_after_recording": n_after}
+    if n_before:
+        prov.warn(f"{n_before} staged epochs lie before the start of the recording and were dropped")
+    if n_after:
+        prov.warn(f"{n_after} staged epochs lie after the end of the recording and were dropped")
     if n_rk_deep:
         prov.warn(f"R&K stages 3 and 4 merged into AASM N3 ({n_rk_deep} epochs)")
     return labels, info
 
 
-def hypnogram_from_csv(path: Path, n_epochs: int) -> tuple[np.ndarray, dict]:
-    with open(path, newline="") as fh:  # read-only
+def hypnogram_from_csv(path: Path, n_epochs: int,
+                       prov: Provenance | None = None) -> tuple[np.ndarray, dict]:
+    prov = prov or Provenance()
+    with open(path, newline="", encoding="utf-8-sig") as fh:  # read-only; tolerates an Excel BOM
         reader = csv.DictReader(fh)
         if reader.fieldnames is None or "stage" not in [f.strip().lower() for f in reader.fieldnames]:
             raise SkillError(f"{path.name}: a 'stage' column is required (one row per 30-s epoch)")
@@ -113,6 +130,9 @@ def hypnogram_from_csv(path: Path, n_epochs: int) -> tuple[np.ndarray, dict]:
         raise SkillError(f"hypnogram has {len(labs)} epochs but the recording holds only {n_epochs}")
     labels = np.full(n_epochs, UNS, dtype=object)
     labels[: len(labs)] = labs
+    if len(labs) < n_epochs:
+        prov.warn(f"hypnogram has {len(labs)} epochs but the recording holds {n_epochs}; the last "
+                  f"{n_epochs - len(labs)} epochs are unscored (they count in TIB unless lights times are given)")
     return labels, {"n_rows": len(labs)}
 
 
@@ -140,7 +160,7 @@ def read_expert_hypnogram(raw, cfg: StagingConfig, prov: Provenance) -> tuple[np
                                                       n_epochs, prov)
             info["start_offset_s"] = offset
         else:
-            labels, info = hypnogram_from_csv(p, n_epochs)
+            labels, info = hypnogram_from_csv(p, n_epochs, prov)
         info["source_file"] = p.name
     info["n_epochs"] = n_epochs
     prov.step("read_expert_hypnogram", {"path": cfg.hypnogram_path}, **info)
@@ -258,6 +278,8 @@ def agreement(reference: np.ndarray, predicted: np.ndarray) -> dict:
 
 
 def main(argv=None):
+    from pydantic import ValidationError
+
     from _common import LoadConfig
     from load_data import load_recording
 
@@ -280,9 +302,13 @@ def main(argv=None):
             labels, info = read_expert_hypnogram(raw, cfg, prov)
         else:
             labels, _, info = auto_stage(raw, cfg, prov)
-    except (SkillError, ValueError) as exc:
+    except (SkillError, ValidationError) as exc:  # bad input or parameters
         print(json.dumps({"error": str(exc)}))
         return 2
+    except Exception as exc:  # unexpected: report, never hide
+        import traceback
+        print(json.dumps({"error": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}))
+        return 1
     counts = {s: int((labels == s).sum()) for s in (*SLEEP_STAGES, UNS)}
     print(json.dumps({"epoch_s": EPOCH_S, "stage_epoch_counts": counts, **info,
                       "warnings": prov.warnings}, indent=2, default=str))
