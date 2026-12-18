@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  📄 <b>Paper:</b> <a href="docs/paper/sleep_analysis_IEEE_paper.pdf"><i>sleep_analysis: A Reproducible, Provenance-Tracked Pipeline for Polysomnographic Sleep EEG with Agent-Safe Orchestration and Pre-Specified Validation Against Expert Scoring</i></a> (PDF, IEEE format)
+  <a href="docs/paper/sleep_analysis_IEEE_paper.pdf"><img src="https://img.shields.io/badge/%F0%9F%93%84_Paper-PDF-0f1b3d?style=for-the-badge" alt="Paper (PDF)"></a>
 </p>
 
 **sleep_analysis** takes a raw overnight polysomnography (PSG) recording and produces sleep
