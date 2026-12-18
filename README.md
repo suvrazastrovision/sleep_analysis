@@ -10,6 +10,7 @@
   <a href="https://yasa-sleep.org/"><img src="https://img.shields.io/badge/staging-YASA-1fa9c9" alt="Sleep staging with YASA"></a>
   <a href="SKILL.md"><img src="https://img.shields.io/badge/Claude-agent%20skill-D97757?logo=claude&logoColor=white" alt="Claude agent skill"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-0f1b3d" alt="License BSD-3-Clause"></a>
+  <a href="https://doi.org/10.5281/zenodo.25384275"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25384275.svg" alt="DOI 10.5281/zenodo.25384275"></a>
 </p>
 
 <p align="center">
