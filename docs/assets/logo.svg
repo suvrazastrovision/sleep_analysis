@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 290" width="600" height="290" role="img" aria-labelledby="t">
+  <title id="t">sleep_analysis</title>
+  <style>
+    .ink   { stroke: #0f1b3d; }
+    .fill  { fill: #0f1b3d; }
+    .riser { stroke: #0f1b3d; opacity: .35; }
+    .word  { fill: #0f1b3d; font: 700 66px "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: -1px; }
+    .tag   { fill: #1fa9c9; font: 600 26px "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: 1px; }
+    @media (prefers-color-scheme: dark) {
+      .ink   { stroke: #e6edf3; }
+      .fill  { fill: #e6edf3; }
+      .riser { stroke: #e6edf3; }
+      .word  { fill: #e6edf3; }
+    }
+  </style>
+
+  <!-- ring -->
+  <circle class="ink" cx="300" cy="98" r="78" fill="none" stroke-width="8"/>
+
+  <!-- crescent moon -->
+  <path class="fill" transform="translate(0 6)" d="M300 30 a20 20 0 1 0 22 26 a15 15 0 1 1 -22 -26 z"/>
+
+  <!-- hypnogram: W y=66, REM y=84, N1 y=102, N2 y=120, N3 y=138 -->
+  <g fill="none" stroke-width="2.5" class="riser" transform="translate(0 10)">
+    <path d="M256 66 V102 M266 102 V120 M280 120 V138 M296 138 V120 M306 120 V84 M320 84 V120 M332 120 V84 M344 84 V66"/>
+  </g>
+  <g fill="none" stroke-width="7" stroke-linecap="round" transform="translate(0 10)">
+    <path d="M240 66 H256" stroke="#f5b700"/>  <!-- W   -->
+    <path d="M256 102 H266" stroke="#1fa9c9"/> <!-- N1  -->
+    <path d="M266 120 H280" stroke="#3a5bd9"/> <!-- N2  -->
+    <path d="M280 138 H296" stroke="#4b1fa8"/> <!-- N3  -->
+    <path d="M296 120 H306" stroke="#3a5bd9"/> <!-- N2  -->
+    <path d="M306 84 H320" stroke="#e5243b"/>  <!-- REM -->
+    <path d="M320 120 H332" stroke="#3a5bd9"/> <!-- N2  -->
+    <path d="M332 84 H344" stroke="#e5243b"/>  <!-- REM -->
+    <path d="M344 66 H360" stroke="#f5b700"/>  <!-- W   -->
+  </g>
+
+  <!-- wordmark -->
+  <text class="tag" x="527" y="205" text-anchor="end">eeg · psg</text>
+  <text class="word" x="300" y="262" text-anchor="middle">sleep_analysis</text>
+</svg>

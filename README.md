@@ -1,12 +1,32 @@
-# sleep_analysis
+<h1 align="center">
+  <img src="docs/assets/logo.svg" alt="sleep_analysis" width="420">
+</h1>
 
-[![tests](https://github.com/suvrazastrovision/sleep_analysis/actions/workflows/tests.yml/badge.svg)](https://github.com/suvrazastrovision/sleep_analysis/actions/workflows/tests.yml)
-[![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](LICENSE)
+<p align="center">
+  <a href="https://github.com/suvrazastrovision/sleep_analysis/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/suvrazastrovision/sleep_analysis/tests.yml?branch=main&label=tests&logo=github" alt="tests"></a>
+  <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white" alt="Python 3.11 | 3.12">
+  <a href="validation/results/"><img src="https://img.shields.io/badge/staging%20%CE%BA-0.73%20vs%20experts-4b1fa8" alt="Staging kappa 0.73 vs expert scoring"></a>
+  <img src="https://img.shields.io/badge/built%20on-MNE--Python%20%C2%B7%20YASA-1fa9c9" alt="Built on MNE-Python and YASA">
+  <img src="https://img.shields.io/badge/Claude-agent%20skill-D97757?logo=claude&logoColor=white" alt="Claude agent skill">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-0f1b3d" alt="License BSD-3-Clause"></a>
+</p>
 
-**From a raw overnight PSG recording to AASM sleep architecture, stage-specific spectra and
-sleep events, in one reproducible run.** It works as a command-line pipeline or as an agent
-skill (ask Claude in plain language). Built on MNE-Python and YASA, and benchmarked against
-expert scoring.
+<p align="center">
+  <a href="docs/sleep_tutorial.md"><b>📖 Tutorial</b></a> &nbsp;·&nbsp;
+  <a href="https://suvrazastrovision.github.io/sleep_analysis/examples/sleep_SC4001/report.html"><b>🌙 Live example report</b></a> &nbsp;·&nbsp;
+  <a href="#validation"><b>📊 Validation</b></a> &nbsp;·&nbsp;
+  <a href="docs/decisions/"><b>🧭 Design decisions</b></a>
+</p>
+
+**sleep_analysis** takes a raw overnight polysomnography (PSG) recording and produces AASM sleep
+architecture, stage-specific spectra and sleep events in one reproducible run. It is built on
+MNE-Python and YASA, and its automatic staging is benchmarked against expert scoring.
+
+Two ways to use it:
+
+- **Command line:** `run_sleep.py` runs the whole pipeline and writes a self-contained HTML report.
+- **Agent skill:** ask Claude in plain language. The scripts do every calculation, and the agent only
+  runs them and quotes their output files.
 
 <table>
 <tr>
