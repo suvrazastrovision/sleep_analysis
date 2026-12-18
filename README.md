@@ -18,6 +18,10 @@
   <a href="docs/decisions/"><b>🧭 Design decisions</b></a>
 </p>
 
+<p align="center">
+  📄 <b>Paper:</b> <a href="docs/paper/sleep_analysis_IEEE_paper.pdf"><i>sleep_analysis: A Reproducible, Provenance-Tracked Pipeline for Polysomnographic Sleep EEG with Agent-Safe Orchestration and Pre-Specified Validation Against Expert Scoring</i></a> (PDF, IEEE format)
+</p>
+
 **sleep_analysis** takes a raw overnight polysomnography (PSG) recording and produces sleep
 architecture following the [AASM scoring manual](https://aasm.org/clinical-resources/scoring-manual/)
 (total sleep time, sleep efficiency, sleep onset latency, WASO and stage percentages), stage-specific spectra and sleep events in one reproducible run. It is built on
