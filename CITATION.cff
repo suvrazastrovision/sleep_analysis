@@ -5,6 +5,11 @@ type: software
 authors:
   - family-names: "Nath"
     given-names: "Suvra"
+doi: "10.5281/zenodo.25384275"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25384275"
+    description: "Archived release on Zenodo"
 repository-code: "https://github.com/suvrazastrovision/sleep_analysis"
 version: 0.1.0
 date-released: 2026-12-18
