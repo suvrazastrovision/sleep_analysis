@@ -7,7 +7,7 @@ authors:
     given-names: "Suvra"
 repository-code: "https://github.com/suvrazastrovision/sleep_analysis"
 version: 0.1.0
-date-released: 2026-12-12
+date-released: 2026-12-18
 license: BSD-3-Clause
 keywords:
   - EEG
