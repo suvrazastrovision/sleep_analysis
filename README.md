@@ -4,10 +4,11 @@
 
 <p align="center">
   <a href="https://github.com/suvrazastrovision/sleep_analysis/actions/workflows/tests.yml"><img src="https://github.com/suvrazastrovision/sleep_analysis/actions/workflows/tests.yml/badge.svg?branch=main" alt="tests"></a>
-  <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white" alt="Python 3.11 | 3.12">
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white" alt="Python 3.11 | 3.12"></a>
   <a href="validation/results/"><img src="https://img.shields.io/badge/staging%20%CE%BA-0.73%20vs%20experts-4b1fa8" alt="Staging kappa 0.73 vs expert scoring"></a>
-  <img src="https://img.shields.io/badge/built%20on-MNE--Python%20%C2%B7%20YASA-1fa9c9" alt="Built on MNE-Python and YASA">
-  <img src="https://img.shields.io/badge/Claude-agent%20skill-D97757?logo=claude&logoColor=white" alt="Claude agent skill">
+  <a href="https://mne.tools/stable/index.html"><img src="https://img.shields.io/badge/built%20on-MNE--Python-1fa9c9" alt="Built on MNE-Python"></a>
+  <a href="https://yasa-sleep.org/"><img src="https://img.shields.io/badge/staging-YASA-1fa9c9" alt="Sleep staging with YASA"></a>
+  <a href="SKILL.md"><img src="https://img.shields.io/badge/Claude-agent%20skill-D97757?logo=claude&logoColor=white" alt="Claude agent skill"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-0f1b3d" alt="License BSD-3-Clause"></a>
 </p>
 
