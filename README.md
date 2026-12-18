@@ -18,8 +18,9 @@
   <a href="docs/decisions/"><b>🧭 Design decisions</b></a>
 </p>
 
-**sleep_analysis** takes a raw overnight polysomnography (PSG) recording and produces AASM sleep
-architecture, stage-specific spectra and sleep events in one reproducible run. It is built on
+**sleep_analysis** takes a raw overnight polysomnography (PSG) recording and produces sleep
+architecture following the [AASM scoring manual](https://aasm.org/clinical-resources/scoring-manual/)
+(total sleep time, sleep efficiency, sleep onset latency, WASO and stage percentages), stage-specific spectra and sleep events in one reproducible run. It is built on
 MNE-Python and YASA, and its automatic staging is benchmarked against expert scoring.
 
 Two ways to use it:
