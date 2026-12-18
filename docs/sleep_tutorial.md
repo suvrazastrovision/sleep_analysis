@@ -46,7 +46,7 @@ flowchart LR
 
 | | |
 |---|---|
-| **Python** | 3.10 or newer |
+| **Python** | 3.11 or newer (YASA 0.8.1 requires it) |
 | **Install** | `pip install -e ".[sleep,test]"` from the repository root. `[sleep]` pins YASA 0.8.1 |
 | **Verify** | `python -m pytest`. All tests must pass before you trust any output |
 | **Recording** | EDF/EDF+, BDF, FIF or BrainVision; ≥ 4 h; sampling rate ≥ 100 Hz |

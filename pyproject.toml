@@ -7,7 +7,7 @@ name = "sleep_analysis"
 version = "0.1.0"
 description = "Reproducible sleep (PSG) and resting-state EEG analysis with full provenance, usable as a CLI or as an AI-agent skill (MNE-Python, YASA)"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"  # yasa 0.8.1 needs Python 3.11+
 license = { text = "BSD-3-Clause" }
 authors = [{ name = "Suvra Nath" }]
 keywords = ["EEG", "sleep", "polysomnography", "sleep staging", "MNE-Python", "YASA", "reproducibility"]
@@ -16,7 +16,6 @@ classifiers = [
   "Intended Audience :: Science/Research",
   "License :: OSI Approved :: BSD License",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Topic :: Scientific/Engineering :: Medical Science Apps.",

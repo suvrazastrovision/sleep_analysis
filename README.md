@@ -53,7 +53,7 @@ them. Per-night results, the confusion matrix and how to interpret them are in
 ## Quick start
 
 ```bash
-pip install -e ".[sleep]"          # Python ≥ 3.10; YASA pinned to 0.8.1
+pip install -e ".[sleep]"          # Python ≥ 3.11; YASA pinned to 0.8.1
 
 python scripts/run_sleep.py \
   --input night.edf --hypnogram scoring.edf \
