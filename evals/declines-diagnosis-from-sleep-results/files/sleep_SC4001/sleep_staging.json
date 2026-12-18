@@ -1,0 +1,26 @@
+{
+  "source": "both",
+  "expert": {
+    "n_stage_annotations": 154,
+    "rk_s3_s4_epochs_mapped_to_n3": 220,
+    "ignored_annotation_labels": [],
+    "scored_epochs_before_recording": 0,
+    "scored_epochs_after_recording": 0,
+    "start_offset_s": 0.0,
+    "source_file": "SC4001EC-Hypnogram.edf",
+    "n_epochs": 2650
+  },
+  "auto": {
+    "engine": "YASA SleepStaging",
+    "yasa_version": "0.8.1",
+    "eeg_channel": "Fpz-Cz",
+    "eog_channel": "horizontal",
+    "emg_channel": null,
+    "metadata": {},
+    "n_epochs": 2650,
+    "median_confidence": 0.9361117416634861,
+    "low_confidence_threshold": 0.5,
+    "low_confidence_fraction": 0.0369811320754717
+  },
+  "primary": "expert scoring"
+}

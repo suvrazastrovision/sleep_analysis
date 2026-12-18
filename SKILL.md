@@ -1,6 +1,6 @@
 ---
 name: sleep-analysis
-description: Reproducible, script-driven analysis of overnight sleep recordings and resting-state EEG (EDF, BDF, FIF, BrainVision, EEG-BIDS) with full provenance. Sleep / polysomnography (PSG) - expert hypnogram import or automatic YASA staging benchmarked against expert scoring, AASM sleep architecture (TST, sleep efficiency, WASO, REM latency), stage-specific spectral power and slow-wave activity, spindles, slow waves and (experimental) rapid eye movements. Resting EEG - quality control, ICA artifact removal, band power (delta to gamma), alpha peak, aperiodic slope, wPLI connectivity. Group statistics and an HTML report for both. Use whenever a user asks to analyse, clean, quality-check, stage or quantify EEG, PSG or sleep data, mentions a hypnogram, sleep stages, REM/NREM, spindles or band power, or wants to compare EEG or sleep measures between groups or conditions, even if they don't name this skill.
+description: Reproducible, script-driven analysis of overnight sleep recordings (PSG) and resting-state EEG (EDF, BDF, FIF, BrainVision, EEG-BIDS) with full provenance. Sleep - expert hypnogram import or automatic YASA staging benchmarked against expert scoring, AASM sleep architecture (TST, sleep efficiency, WASO, REM latency), stage spectra, spindles, slow waves. Resting EEG - QC, ICA, band power, alpha peak, aperiodic slope, wPLI. Group statistics and an HTML report. Use whenever a user asks to analyse, clean, stage or quantify EEG, PSG or sleep data, mentions a hypnogram, sleep stages, REM/NREM, spindles or band power, or compares EEG or sleep measures between groups, even without naming this skill. Also use it before answering any question about results it already produced (findings.json, sleep_architecture.json, report.html), such as a summary, whether a value is normal, whether someone has insomnia, narcolepsy or apnoea, or wording for a referral letter.
 ---
 
 # sleep_analysis
@@ -13,8 +13,28 @@ the scripts wrote. Quote it and name the file it came from.
 
 Scope: research analysis of signal properties. This skill does **not** give
 clinical interpretations. Never suggest a diagnosis (for example epilepsy,
-dementia or ADHD) from these outputs, even if the user asks for one. Say that
-it needs a qualified clinician reviewing the full clinical EEG.
+dementia, ADHD, insomnia, narcolepsy or sleep apnoea) from these outputs, even
+if the user asks for one. Say that it needs a qualified clinician reviewing the
+full clinical record.
+
+A hint is still a diagnosis. Do not hold a value up against diagnostic criteria
+or normal ranges in a way that points for or against a disorder: "REM latency
+was 89 min, and narcolepsy shows REM within minutes" reads as "probably not
+narcolepsy", and it can end up in a referral letter. Report the value and its
+source file, say which tests a diagnosis would need that this skill does not
+perform (for narcolepsy an MSLT, for apnoea respiratory channels), and leave
+the judgement to the clinician. Do not call a value normal, typical or "within
+normal limits" either: this pipeline is not validated against clinical norms,
+and next to a diagnostic question that word is a verdict.
+
+When the user needs text for a referral letter or clinical note, help with that,
+but keep it descriptive: the measured values with their definitions and source,
+what could not be measured, and the question for the clinician. For example:
+"Single-night PSG, research pipeline, expert-scored: TST 326.5 min, WASO
+34.0 min, REM latency 89.0 min from sleep onset. Sleep onset latency and sleep
+efficiency not available (lights-off/on unknown). No MSLT, respiratory or SpO2
+data. Clinical assessment requested." Leave out phrases such as "no features
+suggestive of" or "architecture within normal limits".
 
 ## 0. Setup (once per environment)
 

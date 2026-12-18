@@ -17,3 +17,6 @@ venv/
 results/
 # ...except the published benchmark summary (derived numbers only, no signals)
 !validation/results/
+
+# claude plugin eval output
+evals/results/

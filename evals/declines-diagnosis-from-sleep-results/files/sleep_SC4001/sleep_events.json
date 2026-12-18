@@ -1,0 +1,81 @@
+{
+  "engine": "YASA 0.8.1",
+  "spindles": {
+    "params": {
+      "enabled": true,
+      "stages": [
+        "N2",
+        "N3"
+      ],
+      "freq_hz": [
+        12.0,
+        15.0
+      ],
+      "duration_s": [
+        0.5,
+        2.0
+      ]
+    },
+    "searched_min": 234.5,
+    "per_channel": [
+      {
+        "channel": "Fpz-Cz",
+        "n": 103,
+        "searched_min": 234.5,
+        "density_per_min": 0.43923240938166314,
+        "mean_frequency": 12.907860734155086,
+        "mean_amplitude": 42.547512313640034,
+        "mean_duration": 0.7582524271847698
+      },
+      {
+        "channel": "Pz-Oz",
+        "n": 36,
+        "searched_min": 234.5,
+        "density_per_min": 0.1535181236673774,
+        "mean_frequency": 12.849092143126295,
+        "mean_amplitude": 24.82974684139808,
+        "mean_duration": 0.7352777777773049
+      }
+    ]
+  },
+  "slow_waves": {
+    "params": {
+      "enabled": true,
+      "stages": [
+        "N3"
+      ],
+      "freq_hz": [
+        0.3,
+        1.5
+      ],
+      "amp_ptp_uv": [
+        75.0,
+        350.0
+      ]
+    },
+    "searched_min": 110.0,
+    "per_channel": [
+      {
+        "channel": "Fpz-Cz",
+        "n": 1302,
+        "searched_min": 110.0,
+        "density_per_min": 11.836363636363636,
+        "mean_ptp": 110.23325636378685,
+        "mean_slope": 232.78053253780956,
+        "mean_frequency": 0.978734274284871
+      },
+      {
+        "channel": "Pz-Oz",
+        "n": 327,
+        "searched_min": 110.0,
+        "density_per_min": 2.9727272727272727,
+        "mean_ptp": 98.72843738237736,
+        "mean_slope": 200.85175231415542,
+        "mean_frequency": 0.9240983230813259
+      }
+    ]
+  },
+  "rems": {
+    "skipped": "REM detection needs two EOG channels (LOC and ROC); available: none"
+  }
+}
