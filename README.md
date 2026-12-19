@@ -18,7 +18,7 @@
   <a href="https://suvrazastrovision.github.io/sleep_analysis/examples/sleep_SC4001/report.html"><b>🌙 Live example report</b></a> &nbsp;·&nbsp;
   <a href="#validation"><b>📊 Validation</b></a> &nbsp;·&nbsp;
   <a href="docs/decisions/"><b>🧭 Design decisions</b></a> &nbsp;·&nbsp;
-  <a href="docs/paper/sleep_analysis_IEEE_paper.pdf"><b>📄 Paper</b></a>
+  <a href="docs/paper/sleep_analysis_IEEE_paper_v3.pdf"><b>📄 Paper</b></a>
 </p>
 
 **sleep_analysis** takes a raw overnight polysomnography (PSG) recording and produces sleep
